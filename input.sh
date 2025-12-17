@@ -58,7 +58,7 @@ while true; do
     # Ask if user wants to test another device
     echo ""
     echo "Would you like to test another audio device? (y/n): "
-    read -r response
+    read -r response < /dev/tty
 
     case "$response" in
         [yY]|[yY][eE][sS])

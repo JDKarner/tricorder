@@ -58,13 +58,13 @@ cd "$CLONE_DIR"
 echo -e "${GREEN}Starting Tricorder diagnostics...${NC}"
 echo ""
 
-# Run the menu script
-bash "$CLONE_DIR/menu.sh"
+# Run the menu script with stdin redirected from terminal
+bash "$CLONE_DIR/menu.sh" < /dev/tty
 
 # Cleanup option after completion
 echo ""
 echo -e "${YELLOW}Would you like to remove the tricorder directory? (y/n):${NC} "
-read -r response
+read -r response < /dev/tty
 
 case "$response" in
     [yY]|[yY][eE][sS])

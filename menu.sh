@@ -61,7 +61,7 @@ install_dependencies() {
         echo -e "${YELLOW}These packages are required for full functionality.${NC}"
         echo ""
         echo -e "${YELLOW}Do you want to install them now? (y/n):${NC} "
-        read -r response
+        read -r response < /dev/tty
 
         case "$response" in
             [yY]|[yY][eE][sS])
@@ -133,7 +133,7 @@ echo -e "${BLUE}Step 1: System Information Gathering${NC}"
 echo "This will collect information about your system (CPU, Memory, GPU, Storage)"
 echo ""
 echo -e "${YELLOW}Press Enter to start system diagnostics...${NC}"
-read -r
+read -r < /dev/tty
 
 echo ""
 
@@ -157,7 +157,7 @@ echo -e "${BLUE}Step 2: Audio Device Testing${NC}"
 echo "This will scan for audio capture devices and allow you to test your microphone"
 echo ""
 echo -e "${YELLOW}Do you want to proceed with audio device testing? (y/n):${NC} "
-read -r response
+read -r response < /dev/tty
 
 case "$response" in
     [yY]|[yY][eE][sS])
@@ -194,7 +194,7 @@ if [ ${#INSTALLED_PACKAGES[@]} -gt 0 ]; then
     done
     echo ""
     echo -e "${YELLOW}Would you like to remove them? (y/n):${NC} "
-    read -r response
+    read -r response < /dev/tty
 
     case "$response" in
         [yY]|[yY][eE][sS])
@@ -212,7 +212,7 @@ if [ ${#INSTALLED_PACKAGES[@]} -gt 0 ]; then
             # Offer to autoremove dependencies
             echo ""
             echo -e "${YELLOW}Run apt-get autoremove to clean up unused dependencies? (y/n):${NC} "
-            read -r response
+            read -r response < /dev/tty
             case "$response" in
                 [yY]|[yY][eE][sS])
                     sudo apt-get autoremove -y
