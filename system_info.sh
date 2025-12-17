@@ -3,6 +3,22 @@
 # System Information Gathering Script
 # Collects CPU, Memory, GPU, and Storage details
 
+# Request sudo access upfront if not already root
+if [ "$EUID" -ne 0 ]; then
+    echo "This script requires sudo access for detailed hardware information."
+    echo "Please enter your password when prompted..."
+    echo ""
+
+    # Test sudo access and keep it alive
+    if ! sudo -v; then
+        echo "Failed to obtain sudo access. Some information may be limited."
+        echo ""
+    else
+        # Keep sudo alive in background
+        while true; do sudo -n true; sleep 50; kill -0 "$$" || exit; done 2>/dev/null &
+    fi
+fi
+
 echo "=================================="
 echo "   SYSTEM INFORMATION REPORT"
 echo "=================================="
@@ -163,6 +179,101 @@ if ! command -v nvidia-smi &> /dev/null && [ -z "$amd_gpus" ] && [ -z "$intel_gp
     else
         echo "No GPU detected"
     fi
+fi
+
+echo ""
+
+# ==================== WIFI INFORMATION ====================
+echo "--- WIFI DEVICES ---"
+
+# Check for wireless devices using multiple methods
+wifi_found=0
+
+# Method 1: Use iw if available (most reliable for modern systems)
+if command -v iw &> /dev/null; then
+    wifi_devices=$(iw dev 2>/dev/null | grep Interface | awk '{print $2}')
+    if [ -n "$wifi_devices" ]; then
+        wifi_found=1
+        echo "$wifi_devices" | while read -r interface; do
+            echo "Interface: $interface"
+
+            # Get device info from iw
+            iw_info=$(iw dev "$interface" info 2>/dev/null)
+
+            # Get MAC address
+            mac=$(echo "$iw_info" | grep addr | awk '{print $2}')
+            if [ -n "$mac" ]; then
+                echo "  MAC Address: $mac"
+            fi
+
+            # Get driver info from ethtool or sysfs
+            if [ -f "/sys/class/net/$interface/device/uevent" ]; then
+                driver=$(basename "$(readlink -f /sys/class/net/$interface/device/driver 2>/dev/null)" 2>/dev/null)
+                if [ -n "$driver" ]; then
+                    echo "  Driver: $driver"
+                fi
+            fi
+
+            # Get hardware info from lspci
+            pci_addr=$(basename "$(readlink -f /sys/class/net/$interface/device 2>/dev/null)" 2>/dev/null)
+            if [ -n "$pci_addr" ]; then
+                hw_info=$(lspci -s "$pci_addr" 2>/dev/null | sed 's/.*: //')
+                if [ -n "$hw_info" ]; then
+                    echo "  Hardware: $hw_info"
+                fi
+            fi
+
+            # Check if interface is up
+            state=$(ip link show "$interface" 2>/dev/null | grep -o "state [A-Z]*" | awk '{print $2}')
+            if [ -n "$state" ]; then
+                echo "  State: $state"
+            fi
+
+            echo ""
+        done
+
+        # Warning for when WiFi IS detected
+        echo "⚠️  VERIFICATION REQUIRED: WiFi hardware detected on this system"
+        echo "   Please confirm against the order:"
+        echo "   - Is WiFi supposed to be present in this build?"
+        echo "   - If WiFi should be removed, physically remove the WiFi card"
+        echo ""
+    fi
+fi
+
+# Method 2: Fallback to lspci for wireless network controllers
+if [ $wifi_found -eq 0 ]; then
+    wifi_hardware=$(lspci | grep -i "network controller.*wireless\|wireless.*network" | grep -iv "Audio")
+    if [ -n "$wifi_hardware" ]; then
+        wifi_found=1
+        echo "Detected WiFi Hardware:"
+        echo "$wifi_hardware" | while read -r line; do
+            hw_name=$(echo "$line" | sed 's/.*: //')
+            echo "  - $hw_name"
+        done
+        echo ""
+        echo "  Note: Install 'iw' package for detailed interface information"
+        echo ""
+        echo "⚠️  VERIFICATION REQUIRED: WiFi hardware detected on this system"
+        echo "   Please confirm with customer:"
+        echo "   - Is WiFi supposed to be present in this build?"
+        echo "   - If WiFi should be removed, physically remove the WiFi card"
+        echo ""
+    fi
+fi
+
+# If still nothing found
+if [ $wifi_found -eq 0 ]; then
+    echo "No WiFi devices detected"
+    echo ""
+    echo "⚠️  VERIFICATION REQUIRED: No WiFi hardware found on this system"
+    echo "   Please confirm with customer:"
+    echo "   - Is WiFi supposed to be absent in this build?"
+    echo "   - If WiFi should be present, check:"
+    echo "     • WiFi card is properly installed and connected"
+    echo "     • BIOS/UEFI settings have wireless enabled"
+    echo "     • Hardware has not been accidentally removed"
+    echo ""
 fi
 
 echo ""

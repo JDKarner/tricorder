@@ -3,7 +3,8 @@
 # Interactive Menu for Tricorder Scripts
 # Runs system_info.sh first, then prompts for input.sh
 
-set -e  # Exit on error
+# Don't exit on error for dependency checks
+set +e
 
 # Color codes for better UX
 RED='\033[0;31m'
@@ -16,6 +17,92 @@ NC='\033[0m' # No Color
 # Get the directory where this script is located
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Array to track installed packages
+INSTALLED_PACKAGES=()
+
+# Function to check if smartmontools is installed
+is_smartmontools_installed() {
+    smartctl --version &>/dev/null
+    return $?
+}
+
+# Function to check if alsa-utils is installed
+is_alsa_utils_installed() {
+    alsactl --version &>/dev/null
+    return $?
+}
+
+# Function to install missing packages
+install_dependencies() {
+    local missing_packages=()
+
+    echo -e "${BLUE}Checking dependencies...${NC}"
+    echo ""
+
+    # Check smartmontools
+    if ! is_smartmontools_installed; then
+        missing_packages+=("smartmontools")
+        echo -e "${YELLOW}  ✗ smartmontools (not installed)${NC}"
+    else
+        echo -e "${GREEN}  ✓ smartmontools${NC}"
+    fi
+
+    # Check alsa-utils
+    if ! is_alsa_utils_installed; then
+        missing_packages+=("alsa-utils")
+        echo -e "${YELLOW}  ✗ alsa-utils (not installed)${NC}"
+    else
+        echo -e "${GREEN}  ✓ alsa-utils${NC}"
+    fi
+
+    if [ ${#missing_packages[@]} -gt 0 ]; then
+        echo ""
+        echo -e "${YELLOW}Missing packages: ${missing_packages[*]}${NC}"
+        echo -e "${YELLOW}These packages are required for full functionality.${NC}"
+        echo ""
+        echo -e "${YELLOW}Do you want to install them now? (y/n):${NC} "
+        read -r response
+
+        case "$response" in
+            [yY]|[yY][eE][sS])
+                echo ""
+                echo -e "${BLUE}Installing missing packages...${NC}"
+
+                # Update package list
+                if sudo apt-get update; then
+                    # Try to install each package
+                    for package in "${missing_packages[@]}"; do
+                        echo -e "${BLUE}Installing $package...${NC}"
+                        if sudo apt-get install -y "$package"; then
+                            INSTALLED_PACKAGES+=("$package")
+                            echo -e "${GREEN}✓ $package installed${NC}"
+                        else
+                            echo -e "${RED}✗ Failed to install $package${NC}"
+                        fi
+                    done
+
+                    if [ ${#INSTALLED_PACKAGES[@]} -gt 0 ]; then
+                        echo ""
+                        echo -e "${GREEN}Successfully installed: ${INSTALLED_PACKAGES[*]}${NC}"
+                    fi
+                else
+                    echo -e "${RED}Failed to update package list${NC}"
+                    echo -e "${YELLOW}Continuing anyway...${NC}"
+                fi
+                ;;
+            *)
+                echo ""
+                echo -e "${YELLOW}Skipping package installation. Some features may not work properly.${NC}"
+                ;;
+        esac
+    else
+        echo ""
+        echo -e "${GREEN}All required packages are already installed!${NC}"
+    fi
+
+    echo ""
+}
+
 # Clear screen for clean presentation
 clear
 
@@ -23,6 +110,9 @@ echo -e "${CYAN}=================================="
 echo "   TRICORDER DIAGNOSTIC SUITE"
 echo -e "==================================${NC}"
 echo ""
+
+# Check and install dependencies
+install_dependencies
 
 # Check if required scripts exist
 if [ ! -f "$SCRIPT_DIR/system_info.sh" ]; then
@@ -42,12 +132,13 @@ chmod +x "$SCRIPT_DIR/input.sh" 2>/dev/null || true
 echo -e "${BLUE}Step 1: System Information Gathering${NC}"
 echo "This will collect information about your system (CPU, Memory, GPU, Storage)"
 echo ""
-echo -e "${YELLOW}Press Enter to continue...${NC}"
+echo -e "${YELLOW}Press Enter to start system diagnostics...${NC}"
 read -r
 
 echo ""
 
-# Run system_info.sh
+# Run system_info.sh with error handling
+set -e  # Enable exit on error for script execution
 if bash "$SCRIPT_DIR/system_info.sh"; then
     echo ""
     echo -e "${GREEN}✓ System information gathering completed successfully${NC}"
@@ -94,5 +185,47 @@ echo -e "${CYAN}=================================="
 echo "   DIAGNOSTICS COMPLETE"
 echo -e "==================================${NC}"
 echo ""
+
+# Offer to remove installed packages
+if [ ${#INSTALLED_PACKAGES[@]} -gt 0 ]; then
+    echo -e "${YELLOW}The following packages were installed for this diagnostic:${NC}"
+    for package in "${INSTALLED_PACKAGES[@]}"; do
+        echo "  - $package"
+    done
+    echo ""
+    echo -e "${YELLOW}Would you like to remove them? (y/n):${NC} "
+    read -r response
+
+    case "$response" in
+        [yY]|[yY][eE][sS])
+            echo ""
+            echo -e "${BLUE}Removing installed packages...${NC}"
+            for package in "${INSTALLED_PACKAGES[@]}"; do
+                echo -e "${BLUE}Removing $package...${NC}"
+                if sudo apt-get remove -y "$package"; then
+                    echo -e "${GREEN}✓ $package removed${NC}"
+                else
+                    echo -e "${RED}✗ Failed to remove $package${NC}"
+                fi
+            done
+
+            # Offer to autoremove dependencies
+            echo ""
+            echo -e "${YELLOW}Run apt-get autoremove to clean up unused dependencies? (y/n):${NC} "
+            read -r response
+            case "$response" in
+                [yY]|[yY][eE][sS])
+                    sudo apt-get autoremove -y
+                    echo -e "${GREEN}✓ Cleanup complete${NC}"
+                    ;;
+            esac
+            ;;
+        *)
+            echo ""
+            echo -e "${BLUE}Packages kept installed for future use${NC}"
+            ;;
+    esac
+    echo ""
+fi
 
 exit 0
