@@ -165,8 +165,8 @@ case "$response" in
         echo -e "${GREEN}Starting audio device testing...${NC}"
         echo ""
 
-        # Run input.sh
-        if bash "$SCRIPT_DIR/input.sh"; then
+        # Run input.sh with stdin redirected from terminal
+        if bash "$SCRIPT_DIR/input.sh" < /dev/tty; then
             echo ""
             echo -e "${GREEN}✓ Audio device testing completed${NC}"
         else

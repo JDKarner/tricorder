@@ -53,7 +53,7 @@ while true; do
         else
             echo "Invalid selection. Try again."
         fi
-    done
+    done < /dev/tty
 
     # Ask if user wants to test another device
     echo ""
