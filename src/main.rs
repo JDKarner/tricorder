@@ -92,11 +92,11 @@ struct TricorderApp {
     audio_testing: Option<AudioTesting>,
 }
 
-#[derive(Clone)]
 struct AudioTesting {
     device: AudioDevice,
     is_testing: bool,
     audio_level: Arc<Mutex<f32>>,
+    stop_signal: Arc<Mutex<bool>>,
 }
 
 impl Default for TricorderApp {
@@ -189,6 +189,7 @@ fn render_system_info(
     ui.columns(2, |columns| {
         // Left column: OS
         columns[0].group(|ui| {
+            ui.set_min_width(500.0);
             ui.strong("Operating System");
             ui.label(format!("OS: {}", info.os_name));
             ui.label(format!("Version: {}", info.os_version));
@@ -197,6 +198,7 @@ fn render_system_info(
 
         // Right column: CPU
         columns[1].group(|ui| {
+            ui.set_min_width(500.0);
             ui.strong("CPU Information");
             ui.label(format!("Model: {}", info.cpu_model));
             ui.label(format!("Cores: {}", info.cpu_cores));
@@ -207,46 +209,117 @@ fn render_system_info(
 
     // Two-column layout for main content
     ui.columns(2, |columns| {
-        // Left column: Memory
-        columns[0].group(|ui| {
-            ui.strong("Memory Information");
-            ui.label(format!("Total Capacity: {} GB", info.total_memory_gb));
+        // Left column: Memory and Audio
+        columns[0].vertical(|ui| {
+            ui.set_min_width(500.0);
+            ui.group(|ui| {
+                ui.set_min_width(500.0);
+                ui.strong("Memory Information");
+                ui.label(format!("Total Capacity: {} GB", info.total_memory_gb));
 
-            if !info.memory_modules.is_empty() {
-                ui.add_space(5.0);
-                ui.label("Memory Modules:");
-                egui::ScrollArea::vertical()
-                    .max_height(300.0)
-                    .show(ui, |ui| {
-                        for module in &info.memory_modules {
-                            ui.group(|ui| {
-                                ui.label(format!("Slot: {}", module.slot));
-                                ui.label(format!("Part Number: {}", module.part_number));
-                                ui.label(format!("Size: {}", module.size));
-                                ui.label(format!("Speed: {}", module.speed));
-                                if let Some(warning) = &module.speed_warning {
-                                    ui.colored_label(
-                                        egui::Color32::from_rgb(255, 165, 0),
-                                        format!("⚠️  {}", warning),
-                                    );
+                if !info.memory_modules.is_empty() {
+                    ui.add_space(5.0);
+                    ui.label("Memory Modules:");
+                    egui::ScrollArea::vertical()
+                        .id_source("memory_modules_scroll_area")
+                        .max_height(300.0)
+                        .show(ui, |ui| {
+                            for module in &info.memory_modules {
+                                ui.group(|ui| {
+                                    ui.label(format!("Slot: {}", module.slot));
+                                    ui.label(format!("Part Number: {}", module.part_number));
+                                    ui.label(format!("Size: {}", module.size));
+                                    ui.label(format!("Speed: {}", module.speed));
+                                    if let Some(warning) = &module.speed_warning {
+                                        ui.colored_label(
+                                            egui::Color32::from_rgb(255, 165, 0),
+                                            format!("⚠️  {}", warning),
+                                        );
+                                    }
+                                });
+                            }
+                        });
+                }
+
+                if let Some(warning) = &info.memory_warning {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(255, 165, 0),
+                        format!("⚠️  {}", warning),
+                    );
+                }
+            });
+
+            ui.add_space(10.0);
+
+            // Audio devices
+            ui.group(|ui| {
+                ui.set_max_width(500.0);
+                ui.strong("Audio Input Devices");
+                if info.audio_devices.is_empty() {
+                    ui.label("No audio input devices detected");
+                    ui.label("Note: Install 'alsa-utils' package for audio device detection");
+                } else {
+                    for device in &info.audio_devices {
+                        ui.horizontal(|ui| {
+                            ui.label(format!(
+                                "Card {}, Device {}: {}",
+                                device.card, device.device, device.name
+                            ));
+
+                            let is_testing = audio_testing
+                                .as_ref()
+                                .map(|t| {
+                                    t.device.card == device.card
+                                        && t.device.device == device.device
+                                        && t.is_testing
+                                })
+                                .unwrap_or(false);
+
+                            if is_testing {
+                                if let Some(ref testing) = audio_testing {
+                                    let level = *testing.audio_level.lock().unwrap();
+                                    let stop_signal = Arc::clone(&testing.stop_signal);
+
+                                    ui.vertical(|ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label("🎤 Recording:");
+                                            if ui.button("⏹ Stop").clicked() {
+                                                *stop_signal.lock().unwrap() = true;
+                                                *audio_testing = None;
+                                            }
+                                        });
+
+                                        // Audio level meter
+                                        ui.add(
+                                            egui::ProgressBar::new(level)
+                                                .text(format!("Level: {:.0}%", level * 100.0))
+                                                .fill(if level > 0.8 {
+                                                    egui::Color32::from_rgb(255, 100, 100)
+                                                } else if level > 0.5 {
+                                                    egui::Color32::from_rgb(100, 255, 100)
+                                                } else {
+                                                    egui::Color32::from_rgb(100, 150, 255)
+                                                }),
+                                        );
+                                        ui.label("Speak into the microphone");
+                                    });
                                 }
-                            });
-                        }
-                    });
-            }
-
-            if let Some(warning) = &info.memory_warning {
-                ui.colored_label(
-                    egui::Color32::from_rgb(255, 165, 0),
-                    format!("⚠️  {}", warning),
-                );
-            }
+                            } else {
+                                if ui.button("🎤 Test").clicked() {
+                                    start_audio_test(device.clone(), audio_testing);
+                                }
+                            }
+                        });
+                    }
+                }
+            });
         });
 
         // Right column: GPU, WiFi, Storage
         columns[1].vertical(|ui| {
             // GPU
             ui.group(|ui| {
+                ui.set_min_width(500.0);
                 ui.strong("GPU Information");
                 if info.gpus.is_empty() {
                     ui.label("No GPUs detected");
@@ -261,6 +334,7 @@ fn render_system_info(
 
             // WiFi
             ui.group(|ui| {
+                ui.set_min_width(500.0);
                 ui.strong("WiFi Status");
 
                 if info.wifi_status.detected {
@@ -294,25 +368,39 @@ fn render_system_info(
             ui.add_space(5.0);
 
             // Storage
+            // need to make this panel wider, split partition info into second column
             ui.group(|ui| {
+                ui.set_min_width(500.00);
                 ui.strong("Storage Devices");
                 if info.storage_devices.is_empty() {
                     ui.label("No storage devices detected");
                 } else {
                     egui::ScrollArea::vertical()
-                        .max_height(200.0)
+                        .id_source("storage_devices_scroll_area")
+                        .max_height(450.0)
                         .show(ui, |ui| {
                             for device in &info.storage_devices {
                                 ui.group(|ui| {
-                                    ui.label(format!("Device: {}", device.name));
-                                    ui.label(format!("Model: {}", device.model));
-                                    ui.label(format!("Size: {}", device.size));
-                                    if !device.partitions.is_empty() {
-                                        ui.label("Partitions:");
-                                        for partition in &device.partitions {
-                                            ui.label(format!("  • {}", partition));
+                                    ui.horizontal(|ui| {
+                                        // Left column: Device Info
+                                        ui.vertical(|ui| {
+                                            ui.set_width(200.0);
+                                            ui.label(format!("Device: {}", device.name));
+                                            ui.label(format!("Model: {}", device.model));
+                                            ui.label(format!("Size: {}", device.size));
+                                        });
+
+                                        // Right column: Partitions
+                                        if !device.partitions.is_empty() {
+                                            ui.separator();
+                                            ui.vertical(|ui| {
+                                                ui.label("Partitions:");
+                                                for partition in &device.partitions {
+                                                    ui.label(format!("  • {}", partition));
+                                                }
+                                            });
                                         }
-                                    }
+                                    });
                                 });
                             }
                         });
@@ -320,83 +408,26 @@ fn render_system_info(
             });
         });
     });
-
-    ui.add_space(10.0);
-
-    // Audio devices (full width)
-    ui.group(|ui| {
-        ui.strong("Audio Input Devices");
-        if info.audio_devices.is_empty() {
-            ui.label("No audio input devices detected");
-            ui.label("Note: Install 'alsa-utils' package for audio device detection");
-        } else {
-            for device in &info.audio_devices {
-                ui.horizontal(|ui| {
-                    ui.label(format!(
-                        "Card {}, Device {}: {}",
-                        device.card, device.device, device.name
-                    ));
-
-                    let is_testing = audio_testing
-                        .as_ref()
-                        .map(|t| {
-                            t.device.card == device.card
-                                && t.device.device == device.device
-                                && t.is_testing
-                        })
-                        .unwrap_or(false);
-
-                    if is_testing {
-                        if let Some(ref testing) = audio_testing {
-                            let level = *testing.audio_level.lock().unwrap();
-
-                            ui.vertical(|ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label("🎤 Recording:");
-                                    if ui.button("⏹ Stop").clicked() {
-                                        *audio_testing = None;
-                                    }
-                                });
-
-                                // Audio level meter
-                                ui.add(
-                                    egui::ProgressBar::new(level)
-                                        .text(format!("Level: {:.0}%", level * 100.0))
-                                        .fill(if level > 0.8 {
-                                            egui::Color32::from_rgb(255, 100, 100)
-                                        } else if level > 0.5 {
-                                            egui::Color32::from_rgb(100, 255, 100)
-                                        } else {
-                                            egui::Color32::from_rgb(100, 150, 255)
-                                        }),
-                                );
-                            });
-                        }
-                    } else {
-                        if ui.button("🎤 Test").clicked() {
-                            start_audio_test(device.clone(), audio_testing);
-                        }
-                    }
-                });
-            }
-        }
-    });
 }
 
 fn start_audio_test(device: AudioDevice, audio_testing: &mut Option<AudioTesting>) {
     let device_clone = device.clone();
     let audio_level = Arc::new(Mutex::new(0.0f32));
     let audio_level_clone = Arc::clone(&audio_level);
+    let stop_signal = Arc::new(Mutex::new(false));
+    let stop_signal_clone = Arc::clone(&stop_signal);
 
     *audio_testing = Some(AudioTesting {
         device: device.clone(),
         is_testing: true,
         audio_level,
+        stop_signal,
     });
 
     // Start recording in background with level monitoring
     thread::spawn(move || {
-        use std::io::{BufRead, BufReader};
+        use std::io::Read;
+        use std::time::Duration;
 
         let hw_device = format!("plughw:{},{}", device_clone.card, device_clone.device);
 
@@ -420,26 +451,55 @@ fn start_audio_test(device: AudioDevice, audio_testing: &mut Option<AudioTesting
             .stderr(Stdio::piped())
             .spawn()
         {
-            if let Some(stderr) = child.stderr.take() {
-                let reader = BufReader::new(stderr);
+            if let Some(mut stderr) = child.stderr.take() {
+                let mut buffer = [0u8; 256];
+                let mut line_buffer = String::new();
 
-                for line in reader.lines() {
-                    if let Ok(line) = line {
-                        // Parse arecord VU meter output
-                        // Format: "##########| 45%"
-                        if let Some(percent_pos) = line.rfind('%') {
-                            if let Some(bar_pos) = line.rfind('|') {
-                                let percent_str = &line[bar_pos + 1..percent_pos].trim();
-                                if let Ok(level) = percent_str.parse::<f32>() {
-                                    *audio_level_clone.lock().unwrap() = level / 100.0;
+                // Non-blocking read loop
+                loop {
+                    // Check stop signal
+                    if *stop_signal_clone.lock().unwrap() {
+                        let _ = child.kill();
+                        break;
+                    }
+
+                    match stderr.read(&mut buffer) {
+                        Ok(0) => break, // EOF
+                        Ok(n) => {
+                            let chunk = String::from_utf8_lossy(&buffer[..n]);
+
+                            for ch in chunk.chars() {
+                                if ch == '\r' {
+                                    // Carriage return - process current line
+                                    if !line_buffer.is_empty() {
+                                        // Parse arecord VU meter output
+                                        // Format: "#+########| 45%"
+                                        if let Some(percent_pos) = line_buffer.rfind('%') {
+                                            if let Some(bar_pos) = line_buffer.rfind('|') {
+                                                let percent_str =
+                                                    line_buffer[bar_pos + 1..percent_pos].trim();
+                                                if let Ok(level) = percent_str.parse::<f32>() {
+                                                    *audio_level_clone.lock().unwrap() =
+                                                        level / 100.0;
+                                                }
+                                            }
+                                        }
+                                        line_buffer.clear();
+                                    }
+                                } else if ch != '\n' {
+                                    line_buffer.push(ch);
                                 }
                             }
                         }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(50));
+                        }
+                        Err(_) => break,
                     }
                 }
             }
 
-            let _ = child.wait();
+            let _ = child.kill();
         }
     });
 }
