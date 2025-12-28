@@ -21,6 +21,19 @@ struct SystemInfo {
     wifi_status: WifiStatus,
     storage_devices: Vec<StorageDevice>,
     audio_devices: Vec<AudioDevice>,
+    firmware: FirmwareInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct FirmwareInfo {
+    motherboard_vendor: String,
+    motherboard_version: String,
+    motherboard_date: String,
+    manufacturer: String,
+    product_name: String,
+    product_version: String,
+    thelio_io_device: String,
+    warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,6 +94,16 @@ impl Default for SystemInfo {
             },
             storage_devices: Vec::new(),
             audio_devices: Vec::new(),
+            firmware: FirmwareInfo {
+                motherboard_vendor: String::from("Gathering..."),
+                motherboard_version: String::from("..."),
+                motherboard_date: String::from("..."),
+                manufacturer: String::from("Gathering..."),
+                product_name: String::from("..."),
+                product_version: String::from("..."),
+                thelio_io_device: String::from("Scanning..."),
+                warnings: Vec::new(),
+            },
         }
     }
 }
@@ -246,6 +269,54 @@ fn render_system_info(
                         egui::Color32::from_rgb(255, 165, 0),
                         format!("⚠️  {}", warning),
                     );
+                }
+            });
+
+            ui.add_space(10.0);
+
+            // Firmware
+
+            ui.group(|ui| {
+                ui.set_min_width(500.0);
+
+                ui.strong("Firmware");
+
+                ui.label(format!(
+                    "Motherboard Vendor: {}",
+                    info.firmware.motherboard_vendor
+                ));
+
+                ui.label(format!(
+                    "Motherboard Version: {}",
+                    info.firmware.motherboard_version
+                ));
+
+                ui.label(format!(
+                    "Motherboard Date: {}",
+                    info.firmware.motherboard_date
+                ));
+
+                ui.add_space(5.0);
+
+                ui.label(format!("Manufacturer: {}", info.firmware.manufacturer));
+
+                ui.label(format!("Product: {}", info.firmware.product_name));
+
+                ui.label(format!("Version: {}", info.firmware.product_version));
+
+                ui.add_space(5.0);
+
+                ui.label(format!("Thelio IO: {}", info.firmware.thelio_io_device));
+
+                if !info.firmware.warnings.is_empty() {
+                    ui.add_space(5.0);
+
+                    for warning in &info.firmware.warnings {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(255, 165, 0),
+                            format!("⚠️  {}", warning),
+                        );
+                    }
                 }
             });
 
@@ -529,7 +600,8 @@ fn gather_system_info() -> SystemInfo {
     );
 
     // Get detailed memory info using dmidecode
-    let (memory_modules, memory_warning) = get_memory_details();
+    let dmidecode_output = get_dmidecode_output();
+    let (memory_modules, memory_warning) = get_memory_details(&dmidecode_output);
 
     // GPU Information
     let gpus = get_gpu_info();
@@ -542,6 +614,9 @@ fn gather_system_info() -> SystemInfo {
 
     // Audio Information
     let audio_devices = get_audio_devices();
+
+    // Firmware Information
+    let firmware = get_firmware_info(&dmidecode_output);
 
     SystemInfo {
         os_name,
@@ -556,41 +631,34 @@ fn gather_system_info() -> SystemInfo {
         wifi_status,
         storage_devices,
         audio_devices,
+        firmware,
     }
 }
 
-fn get_memory_details() -> (Vec<MemoryModule>, Option<String>) {
+fn get_dmidecode_output() -> String {
+    if let Ok(output) = Command::new("pkexec").args(&["dmidecode"]).output() {
+        if output.status.success() {
+            return String::from_utf8_lossy(&output.stdout).to_string();
+        }
+    } else if let Ok(output) = Command::new("sudo").args(&["-n", "dmidecode"]).output() {
+        if output.status.success() {
+            return String::from_utf8_lossy(&output.stdout).to_string();
+        }
+    }
+    String::new()
+}
+
+fn get_memory_details(dmidecode_output: &str) -> (Vec<MemoryModule>, Option<String>) {
     let mut modules = Vec::new();
     let mut warning = None;
 
-    // Try to run dmidecode
-    if let Ok(output) = Command::new("pkexec")
-        .args(&["dmidecode", "-t", "memory"])
-        .output()
-    {
-        if output.status.success() {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            modules = parse_dmidecode_output(&stdout);
-        } else {
-            warning = Some("Unable to get detailed memory information (requires root)".to_string());
-        }
+    if !dmidecode_output.is_empty() {
+        modules = parse_dmidecode_output(dmidecode_output);
     } else {
-        // Try with sudo
-        if let Ok(output) = Command::new("sudo")
-            .args(&["-n", "dmidecode", "-t", "memory"])
-            .output()
-        {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                modules = parse_dmidecode_output(&stdout);
-            } else {
-                warning =
-                    Some("Unable to get detailed memory information (requires root)".to_string());
-            }
-        } else {
-            warning =
-                Some("dmidecode not found - install dmidecode for memory details".to_string());
-        }
+        warning = Some(
+            "Unable to get detailed memory information (requires root or dmidecode not found)"
+                .to_string(),
+        );
     }
 
     (modules, warning)
@@ -1004,6 +1072,116 @@ fn get_audio_devices() -> Vec<AudioDevice> {
     }
 
     devices
+}
+
+fn get_firmware_info(dmidecode_output: &str) -> FirmwareInfo {
+    let mut firmware_info = FirmwareInfo {
+        motherboard_vendor: "Unknown".to_string(),
+
+        motherboard_version: "Unknown".to_string(),
+
+        motherboard_date: "Unknown".to_string(),
+
+        manufacturer: "Unknown".to_string(),
+
+        product_name: "Unknown".to_string(),
+
+        product_version: "Unknown".to_string(),
+
+        thelio_io_device: "Not found".to_string(),
+
+        warnings: Vec::new(),
+    };
+
+    if !dmidecode_output.is_empty() {
+        parse_bios_info(dmidecode_output, &mut firmware_info);
+
+        parse_system_info(dmidecode_output, &mut firmware_info);
+    }
+
+    // Check for Thelio IO device
+
+    if let Ok(output) = Command::new("lsusb").output() {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+
+            if let Some(line) = stdout.lines().find(|l| l.contains("Thelio IO")) {
+                firmware_info.thelio_io_device = line.to_string();
+            } else {
+                firmware_info
+                    .warnings
+                    .push("Thelio IO device not found.".to_string());
+            }
+        }
+    }
+
+    if firmware_info.manufacturer != "System76" {
+        firmware_info
+            .warnings
+            .push("This is not a System76 product.".to_string());
+    }
+
+    firmware_info
+}
+
+fn parse_bios_info(output: &str, firmware_info: &mut FirmwareInfo) {
+    let mut in_bios_section = false;
+    for line in output.lines() {
+        let trimmed = line.trim();
+
+        if trimmed == "BIOS Information" {
+            in_bios_section = true;
+            continue;
+        }
+
+        if in_bios_section {
+            if trimmed.starts_with("Vendor:") {
+                firmware_info.motherboard_vendor =
+                    trimmed.trim_start_matches("Vendor:").trim().to_string();
+            } else if trimmed.starts_with("Version:") {
+                firmware_info.motherboard_version =
+                    trimmed.trim_start_matches("Version:").trim().to_string();
+            } else if trimmed.starts_with("Release Date:") {
+                firmware_info.motherboard_date = trimmed
+                    .trim_start_matches("Release Date:")
+                    .trim()
+                    .to_string();
+            } else if trimmed.is_empty() {
+                break; // Exit after the BIOS section
+            }
+        }
+    }
+}
+
+fn parse_system_info(output: &str, firmware_info: &mut FirmwareInfo) {
+    let mut in_system_section = false;
+    for line in output.lines() {
+        let trimmed = line.trim();
+
+        if trimmed == "System Information" {
+            in_system_section = true;
+            continue;
+        }
+
+        if in_system_section {
+            if trimmed.starts_with("Manufacturer:") {
+                firmware_info.manufacturer = trimmed
+                    .trim_start_matches("Manufacturer:")
+                    .trim()
+                    .to_string();
+            } else if trimmed.starts_with("Product Name:") {
+                firmware_info.product_name = trimmed
+                    .trim_start_matches("Product Name:")
+                    .trim()
+                    .to_string();
+            } else if trimmed.starts_with("Version:") {
+                firmware_info.product_version =
+                    trimmed.trim_start_matches("Version:").trim().to_string();
+            } else if trimmed.is_empty() {
+                break; // Exit after the system section
+            }
+        }
+    }
 }
 
 fn main() -> Result<(), eframe::Error> {
