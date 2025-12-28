@@ -1,0 +1,64 @@
+name: Shakedown Distribution Build
+#runs on tag
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  dist-build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Needed to get tags for your versioning
+          submodules: recursive
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+
+      - name: Build Tricorder (Rust)
+        run: cargo build --release
+
+      - name: Install CUDA Toolkit
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nvidia-cuda-toolkit
+
+      - name: Prepare Distribution
+        run: |
+          # Recreating your script logic
+          mkdir -p dist/
+          cp target/release/tricorder dist/
+
+          # Versioning
+          CURRENT_TAG=$(git tag -l | tail -n 1 || echo "latest")
+          tar -czvf "/tmp/tricorder-${CURRENT_TAG}.tar.gz" -C dist .
+          mv "/tmp/tricorder-${CURRENT_TAG}.tar.gz" dist/
+          rm dist/tricorder
+
+      - name: Upload Tarball
+        uses: actions/upload-artifact@v3
+        with:
+          name: shakedown-dist-22.04
+          path: "dist/*.tar.gz"
+          retention-days: 30
+
+      - name: publish release
+        uses: https://data.forgejo.org/actions/forgejo-release@v2.7.3
+        with:
+          url: "https://git.karner.dev"
+          repo: "jdkarner/tricorder"
+          direction: upload
+          tag: "${{ github.ref_name }}"
+          sha: "${{ github.sha }}"
+          release-dir: dist/
+          token: ${{ secrets.TOKEN }}
+          override: ${{ vars.OVERRIDE || 'false' }}
+          verbose: ${{ vars.VERBOSE || 'false' }}
+          hide-archive-link: true
+          release-notes-assistant: false
