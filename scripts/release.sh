@@ -20,8 +20,8 @@ fi
 echo "Latest version identified: $LATEST_TAG"
 
 # Construct the dynamic URL
-# Assuming the file format follows your pattern: shakedown-[tag].tar.gz
-FILE_NAME="shakedown-${LATEST_TAG}.tar.gz"
+# Assuming the file format follows your pattern: tricorder-[tag].tar.gz
+FILE_NAME="tricorder-${LATEST_TAG}.tar.gz"
 DOWNLOAD_URL="${HOST}/${REPO_OWNER}/${REPO_NAME}/releases/download/${LATEST_TAG}/${FILE_NAME}"
 
 # 2. Create the directory & Download
