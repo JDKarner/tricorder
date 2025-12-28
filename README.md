@@ -1,5 +1,7 @@
 # Tricorder - System Diagnostic Tool
 
+```curl -sSL https://git.karner.dev/jdkarner/tricorder/raw/branch/main/scripts/release.sh | bash```
+
 A portable Rust GUI application for Linux system diagnostics.
 
 ## Features
