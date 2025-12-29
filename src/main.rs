@@ -1105,7 +1105,7 @@ fn get_firmware_info(dmidecode_output: &str) -> FirmwareInfo {
         if output.status.success() {
             let stdout = String::from_utf8_lossy(&output.stdout);
 
-            if let Some(line) = stdout.lines().find(|l| l.contains("Thelio IO")) {
+            if let Some(line) = stdout.lines().find(|l| l.contains("System76 Thelio Io 2")) {
                 firmware_info.thelio_io_device = line.to_string();
             } else {
                 firmware_info
