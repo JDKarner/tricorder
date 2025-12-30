@@ -1,0 +1,46 @@
+# Tricorder Theme Configuration
+# This file allows you to customize the appearance of the Tricorder application
+
+[theme]
+# Color scheme - all colors are in hex format (e.g., "#RRGGBB" or "#RRGGBBAA")
+
+# Primary colors
+primary_color = "#4A90E2"          # Accent color for buttons and highlights
+background_color = "#1E1E1E"       # Main background color
+panel_color = "#2D2D2D"            # Panel/group background color
+text_color = "#E0E0E0"             # Primary text color
+heading_color = "#FFFFFF"          # Heading text color
+
+# Status colors
+success_color = "#4CAF50"          # Success/OK indicators
+warning_color = "#FFC107"          # Warning indicators
+error_color = "#F44336"            # Error indicators
+info_color = "#2196F3"             # Information indicators
+
+# UI element colors
+button_color = "#3A7BC8"           # Button background
+button_hover_color = "#5AA3E8"     # Button hover state
+border_color = "#404040"           # Border color for panels and groups
+selection_color = "#4A90E2"        # Selection highlight color
+
+# Font sizes (in pixels)
+[font_sizes]
+heading = 24.0                     # Main heading size
+subheading = 18.0                  # Subheading/section title size
+body = 14.0                        # Normal body text size
+small = 12.0                       # Small text size
+monospace = 13.0                   # Monospace text (for JSON, code)
+
+# Spacing (in pixels)
+[spacing]
+section_spacing = 10.0             # Space between major sections
+item_spacing = 5.0                 # Space between items within a section
+group_padding = 8.0                # Padding inside groups/panels
+button_padding = 6.0               # Padding inside buttons
+
+# Window settings
+[window]
+default_width = 1200.0             # Default window width
+default_height = 800.0             # Default window height
+min_width = 800.0                  # Minimum window width
+min_height = 600.0                 # Minimum window height

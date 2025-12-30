@@ -2,10 +2,318 @@
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use sysinfo::{Disks, System};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ThemeConfig {
+    #[serde(default)]
+    theme: ColorScheme,
+    #[serde(default)]
+    font_sizes: FontSizes,
+    #[serde(default)]
+    spacing: Spacing,
+    #[serde(default)]
+    window: WindowSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ColorScheme {
+    #[serde(default = "default_primary_color")]
+    primary_color: String,
+    #[serde(default = "default_background_color")]
+    background_color: String,
+    #[serde(default = "default_panel_color")]
+    panel_color: String,
+    #[serde(default = "default_text_color")]
+    text_color: String,
+    #[serde(default = "default_heading_color")]
+    heading_color: String,
+    #[serde(default = "default_success_color")]
+    success_color: String,
+    #[serde(default = "default_warning_color")]
+    warning_color: String,
+    #[serde(default = "default_error_color")]
+    error_color: String,
+    #[serde(default = "default_info_color")]
+    info_color: String,
+    #[serde(default = "default_button_color")]
+    button_color: String,
+    #[serde(default = "default_button_hover_color")]
+    button_hover_color: String,
+    #[serde(default = "default_border_color")]
+    border_color: String,
+    #[serde(default = "default_selection_color")]
+    selection_color: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct FontSizes {
+    #[serde(default = "default_heading_size")]
+    heading: f32,
+    #[serde(default = "default_subheading_size")]
+    subheading: f32,
+    #[serde(default = "default_body_size")]
+    body: f32,
+    #[serde(default = "default_small_size")]
+    small: f32,
+    #[serde(default = "default_monospace_size")]
+    monospace: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Spacing {
+    #[serde(default = "default_section_spacing")]
+    section_spacing: f32,
+    #[serde(default = "default_item_spacing")]
+    item_spacing: f32,
+    #[serde(default = "default_group_padding")]
+    group_padding: f32,
+    #[serde(default = "default_button_padding")]
+    button_padding: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct WindowSettings {
+    #[serde(default = "default_window_width")]
+    default_width: f32,
+    #[serde(default = "default_window_height")]
+    default_height: f32,
+    #[serde(default = "default_min_width")]
+    min_width: f32,
+    #[serde(default = "default_min_height")]
+    min_height: f32,
+}
+
+// Default color functions
+fn default_primary_color() -> String {
+    "#4A90E2".to_string()
+}
+fn default_background_color() -> String {
+    "#1E1E1E".to_string()
+}
+fn default_panel_color() -> String {
+    "#2D2D2D".to_string()
+}
+fn default_text_color() -> String {
+    "#E0E0E0".to_string()
+}
+fn default_heading_color() -> String {
+    "#FFFFFF".to_string()
+}
+fn default_success_color() -> String {
+    "#4CAF50".to_string()
+}
+fn default_warning_color() -> String {
+    "#FFC107".to_string()
+}
+fn default_error_color() -> String {
+    "#F44336".to_string()
+}
+fn default_info_color() -> String {
+    "#2196F3".to_string()
+}
+fn default_button_color() -> String {
+    "#3A7BC8".to_string()
+}
+fn default_button_hover_color() -> String {
+    "#5AA3E8".to_string()
+}
+fn default_border_color() -> String {
+    "#404040".to_string()
+}
+fn default_selection_color() -> String {
+    "#4A90E2".to_string()
+}
+
+// Default font size functions
+fn default_heading_size() -> f32 {
+    24.0
+}
+fn default_subheading_size() -> f32 {
+    18.0
+}
+fn default_body_size() -> f32 {
+    14.0
+}
+fn default_small_size() -> f32 {
+    12.0
+}
+fn default_monospace_size() -> f32 {
+    13.0
+}
+
+// Default spacing functions
+fn default_section_spacing() -> f32 {
+    10.0
+}
+fn default_item_spacing() -> f32 {
+    5.0
+}
+fn default_group_padding() -> f32 {
+    8.0
+}
+fn default_button_padding() -> f32 {
+    6.0
+}
+
+// Default window functions
+fn default_window_width() -> f32 {
+    1200.0
+}
+fn default_window_height() -> f32 {
+    800.0
+}
+fn default_min_width() -> f32 {
+    800.0
+}
+fn default_min_height() -> f32 {
+    600.0
+}
+
+impl Default for ColorScheme {
+    fn default() -> Self {
+        Self {
+            primary_color: default_primary_color(),
+            background_color: default_background_color(),
+            panel_color: default_panel_color(),
+            text_color: default_text_color(),
+            heading_color: default_heading_color(),
+            success_color: default_success_color(),
+            warning_color: default_warning_color(),
+            error_color: default_error_color(),
+            info_color: default_info_color(),
+            button_color: default_button_color(),
+            button_hover_color: default_button_hover_color(),
+            border_color: default_border_color(),
+            selection_color: default_selection_color(),
+        }
+    }
+}
+
+impl Default for FontSizes {
+    fn default() -> Self {
+        Self {
+            heading: default_heading_size(),
+            subheading: default_subheading_size(),
+            body: default_body_size(),
+            small: default_small_size(),
+            monospace: default_monospace_size(),
+        }
+    }
+}
+
+impl Default for Spacing {
+    fn default() -> Self {
+        Self {
+            section_spacing: default_section_spacing(),
+            item_spacing: default_item_spacing(),
+            group_padding: default_group_padding(),
+            button_padding: default_button_padding(),
+        }
+    }
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        Self {
+            default_width: default_window_width(),
+            default_height: default_window_height(),
+            min_width: default_min_width(),
+            min_height: default_min_height(),
+        }
+    }
+}
+
+impl Default for ThemeConfig {
+    fn default() -> Self {
+        Self {
+            theme: ColorScheme::default(),
+            font_sizes: FontSizes::default(),
+            spacing: Spacing::default(),
+            window: WindowSettings::default(),
+        }
+    }
+}
+
+fn load_theme_config() -> ThemeConfig {
+    let mut config_paths = vec![
+        PathBuf::from("config.toml"),
+        PathBuf::from("tricorder.toml"),
+    ];
+
+    if let Some(config_dir) = dirs::config_dir() {
+        config_paths.push(config_dir.join("tricorder").join("config.toml"));
+    }
+
+    for path in config_paths {
+        if let Ok(contents) = fs::read_to_string(&path) {
+            if let Ok(config) = toml::from_str::<ThemeConfig>(&contents) {
+                return config;
+            }
+        }
+    }
+
+    ThemeConfig::default()
+}
+
+fn hex_to_color32(hex: &str) -> egui::Color32 {
+    let hex = hex.trim_start_matches('#');
+
+    if hex.len() == 6 {
+        let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(255);
+        let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(255);
+        let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(255);
+        egui::Color32::from_rgb(r, g, b)
+    } else if hex.len() == 8 {
+        let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(255);
+        let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(255);
+        let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(255);
+        let a = u8::from_str_radix(&hex[6..8], 16).unwrap_or(255);
+        egui::Color32::from_rgba_unmultiplied(r, g, b, a)
+    } else {
+        egui::Color32::WHITE
+    }
+}
+
+fn apply_theme(ctx: &egui::Context, config: &ThemeConfig) {
+    let mut style = (*ctx.style()).clone();
+    let theme = &config.theme;
+    let spacing = &config.spacing;
+
+    // Apply colors
+    style.visuals.window_fill = hex_to_color32(&theme.background_color);
+    style.visuals.panel_fill = hex_to_color32(&theme.panel_color);
+    style.visuals.faint_bg_color = hex_to_color32(&theme.panel_color);
+
+    style.visuals.widgets.noninteractive.bg_fill = hex_to_color32(&theme.panel_color);
+    style.visuals.widgets.noninteractive.fg_stroke.color = hex_to_color32(&theme.text_color);
+
+    style.visuals.widgets.inactive.bg_fill = hex_to_color32(&theme.button_color);
+    style.visuals.widgets.inactive.fg_stroke.color = hex_to_color32(&theme.text_color);
+
+    style.visuals.widgets.hovered.bg_fill = hex_to_color32(&theme.button_hover_color);
+    style.visuals.widgets.hovered.fg_stroke.color = hex_to_color32(&theme.heading_color);
+
+    style.visuals.widgets.active.bg_fill = hex_to_color32(&theme.primary_color);
+    style.visuals.widgets.active.fg_stroke.color = hex_to_color32(&theme.heading_color);
+
+    style.visuals.selection.bg_fill = hex_to_color32(&theme.selection_color);
+    style.visuals.selection.stroke.color = hex_to_color32(&theme.heading_color);
+
+    style.visuals.window_stroke.color = hex_to_color32(&theme.border_color);
+    style.visuals.widgets.noninteractive.bg_stroke.color = hex_to_color32(&theme.border_color);
+
+    // Apply spacing
+    style.spacing.item_spacing = egui::vec2(spacing.item_spacing, spacing.item_spacing);
+    style.spacing.button_padding = egui::vec2(spacing.button_padding, spacing.button_padding);
+
+    ctx.set_style(style);
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SystemInfo {
@@ -113,6 +421,7 @@ struct TricorderApp {
     is_loading: Arc<Mutex<bool>>,
     show_json: bool,
     audio_testing: Option<AudioTesting>,
+    theme_config: ThemeConfig,
 }
 
 struct AudioTesting {
@@ -126,6 +435,7 @@ impl Default for TricorderApp {
     fn default() -> Self {
         let system_info = Arc::new(Mutex::new(SystemInfo::default()));
         let is_loading = Arc::new(Mutex::new(true));
+        let theme_config = load_theme_config();
 
         // Start gathering system information in background thread
         let system_info_clone = Arc::clone(&system_info);
@@ -141,20 +451,29 @@ impl Default for TricorderApp {
             is_loading,
             show_json: false,
             audio_testing: None,
+            theme_config,
         }
     }
 }
 
 impl eframe::App for TricorderApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Apply theme
+        apply_theme(ctx, &self.theme_config);
+
         // Request repaint while loading or testing audio
         if *self.is_loading.lock().unwrap() || self.audio_testing.is_some() {
             ctx.request_repaint();
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("🖖 Tricorder - System Diagnostic Tool");
-            ui.add_space(10.0);
+            // Apply heading with custom size
+            ui.label(
+                egui::RichText::new("🖖 Tricorder - System Diagnostic Tool")
+                    .size(self.theme_config.font_sizes.heading)
+                    .color(hex_to_color32(&self.theme_config.theme.heading_color)),
+            );
+            ui.add_space(self.theme_config.spacing.section_spacing);
 
             let is_loading = *self.is_loading.lock().unwrap();
 
@@ -195,7 +514,7 @@ impl eframe::App for TricorderApp {
                     });
                 } else {
                     egui::ScrollArea::vertical().show(ui, |ui| {
-                        render_system_info(ui, &info, &mut self.audio_testing);
+                        render_system_info(ui, &info, &mut self.audio_testing, &self.theme_config);
                     });
                 }
             }
@@ -207,13 +526,19 @@ fn render_system_info(
     ui: &mut egui::Ui,
     info: &SystemInfo,
     audio_testing: &mut Option<AudioTesting>,
+    theme_config: &ThemeConfig,
 ) {
     // Two-column layout for top section
     ui.columns(2, |columns| {
         // Left column: OS
         columns[0].group(|ui| {
             ui.set_min_width(500.0);
-            ui.strong("Operating System");
+            ui.label(
+                egui::RichText::new("Operating System")
+                    .size(theme_config.font_sizes.subheading)
+                    .strong()
+                    .color(hex_to_color32(&theme_config.theme.heading_color)),
+            );
             ui.label(format!("OS: {}", info.os_name));
             ui.label(format!("Version: {}", info.os_version));
             ui.label(format!("Kernel: {}", info.kernel_version));
@@ -222,13 +547,18 @@ fn render_system_info(
         // Right column: CPU
         columns[1].group(|ui| {
             ui.set_min_width(500.0);
-            ui.strong("CPU Information");
+            ui.label(
+                egui::RichText::new("CPU Information")
+                    .size(theme_config.font_sizes.subheading)
+                    .strong()
+                    .color(hex_to_color32(&theme_config.theme.heading_color)),
+            );
             ui.label(format!("Model: {}", info.cpu_model));
             ui.label(format!("Cores: {}", info.cpu_cores));
         });
     });
 
-    ui.add_space(10.0);
+    ui.add_space(theme_config.spacing.section_spacing);
 
     // Two-column layout for main content
     ui.columns(2, |columns| {
@@ -237,7 +567,12 @@ fn render_system_info(
             ui.set_min_width(500.0);
             ui.group(|ui| {
                 ui.set_min_width(500.0);
-                ui.strong("Memory Information");
+                ui.label(
+                    egui::RichText::new("Memory Information")
+                        .size(theme_config.font_sizes.subheading)
+                        .strong()
+                        .color(hex_to_color32(&theme_config.theme.heading_color)),
+                );
                 ui.label(format!("Total Capacity: {} GB", info.total_memory_gb));
 
                 if !info.memory_modules.is_empty() {
@@ -1185,10 +1520,18 @@ fn parse_system_info(output: &str, firmware_info: &mut FirmwareInfo) {
 }
 
 fn main() -> Result<(), eframe::Error> {
+    let theme_config = load_theme_config();
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1200.0, 800.0])
-            .with_min_inner_size([800.0, 600.0]),
+            .with_inner_size([
+                theme_config.window.default_width,
+                theme_config.window.default_height,
+            ])
+            .with_min_inner_size([
+                theme_config.window.min_width,
+                theme_config.window.min_height,
+            ]),
         ..Default::default()
     };
 
