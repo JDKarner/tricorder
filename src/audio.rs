@@ -110,26 +110,48 @@ pub fn start_audio_test(device: AudioDevice, audio_testing: &mut Option<AudioTes
 pub fn start_audio_output_test(device: AudioDevice, audio_testing: &mut Option<AudioTesting>) {
     let stop_signal = Arc::new(Mutex::new(false));
     let stop_signal_clone = Arc::clone(&stop_signal);
+    let file_name = "codec.wav";
+
+    // Resolve the absolute path to codec.wav in the executable's directory
+    let file_path = if let Ok(mut exe_path) = std::env::current_exe() {
+        exe_path.pop(); // Remove executable name to get the directory
+        exe_path.push(file_name);
+        exe_path
+    } else {
+        std::path::PathBuf::from(file_name)
+    };
 
     *audio_testing = Some(AudioTesting {
         device: device.clone(),
         test_type: AudioTestType::Output,
         is_testing: true,
-        audio_level: Arc::new(Mutex::new(0.0)), // Reset level to 0 for output
+        audio_level: Arc::new(Mutex::new(1.0)),
         stop_signal,
     });
 
     thread::spawn(move || {
-        let hw_device = format!("hw:{},{}", device.card, device.device);
-        if let Ok(mut child) = Command::new("speaker-test")
-            .args(&["-D", &hw_device, "-c", "2", "-t", "sine", "-f", "440"])
+        // Using plughw instead of hw to handle sample rate conversions automatically
+        let device_str = format!("plughw:{},{}", device.card, device.device);
+
+        if let Ok(mut child) = Command::new("aplay")
+            .args(&["-D", &device_str, file_path.to_string_lossy().as_ref()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
         {
-            while !*stop_signal_clone.lock().unwrap() {
-                if let Ok(Some(_)) = child.try_wait() {
+            loop {
+                thread::sleep(Duration::from_millis(100));
+
+                if *stop_signal_clone.lock().unwrap() {
+                    let _ = child.kill();
                     break;
                 }
-                thread::sleep(Duration::from_millis(100));
+
+                // If aplay finishes playing the file, stop the testing state
+                match child.try_wait() {
+                    Ok(Some(_)) => break,
+                    _ => (),
+                }
             }
             let _ = child.kill();
         }
