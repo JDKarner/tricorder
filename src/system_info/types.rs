@@ -14,6 +14,7 @@ pub struct SystemInfo {
     pub wifi_status: WifiStatus,
     pub storage_devices: Vec<StorageDevice>,
     pub audio_devices: Vec<AudioDevice>,
+    pub audio_output_devices: Vec<AudioDevice>,
     pub firmware: FirmwareInfo,
 }
 
@@ -84,6 +85,7 @@ impl Default for SystemInfo {
             },
             storage_devices: Vec::new(),
             audio_devices: Vec::new(),
+            audio_output_devices: Vec::new(),
             firmware: FirmwareInfo {
                 manufacturer: String::from("Gathering..."),
                 product_name: String::from("..."),

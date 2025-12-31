@@ -1,4 +1,4 @@
-use crate::audio::{start_audio_test, AudioTesting};
+use crate::audio::{start_audio_test, AudioTestType, AudioTesting};
 use crate::config::{parse_color, Config};
 use crate::system_info::SystemInfo;
 use eframe::egui;
@@ -44,7 +44,7 @@ pub fn render_audio_devices(
                         .map(|t| {
                             t.device.card == device.card
                                 && t.device.device == device.device
-                                && t.is_testing
+                                && t.test_type == AudioTestType::Input
                         })
                         .unwrap_or(false);
 

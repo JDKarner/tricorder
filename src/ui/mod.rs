@@ -1,4 +1,5 @@
 mod audio;
+mod audio_output;
 mod firmware;
 mod hardware;
 mod memory;
@@ -28,14 +29,20 @@ pub fn render_system_info(
 
     // Two-column layout for main content
     ui.columns(2, |columns| {
-        // Left column: Memory, Firmware, Audio
+        // Left column: Memory, Firmware, Audio (Input & Output)
         columns[0].vertical(|ui| {
             ui.set_min_width(500.0);
             memory::render_memory(ui, info, config);
             ui.add_space(config.spacing.section_spacing);
             firmware::render_firmware(ui, info, config);
+
             ui.add_space(config.spacing.section_spacing);
+
+            // --- Audio Sections ---
+            // Existing Input Devices
             audio::render_audio_devices(ui, info, audio_testing, config);
+
+            ui.add_space(config.spacing.item_spacing);
         });
 
         // Right column: GPU, WiFi, Storage
@@ -45,6 +52,8 @@ pub fn render_system_info(
             hardware::render_wifi(ui, info, config);
             ui.add_space(config.spacing.item_spacing);
             hardware::render_storage(ui, info, config);
+            // NEW: Output Devices
+            audio_output::render_audio_output(ui, info, audio_testing, config);
         });
     });
 }

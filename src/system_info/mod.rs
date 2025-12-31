@@ -1,4 +1,5 @@
 mod audio_devices;
+mod audio_output_devices;
 mod firmware;
 mod gpu;
 mod memory;
@@ -49,6 +50,7 @@ pub fn gather_system_info() -> SystemInfo {
 
     // Audio Information
     let audio_devices = audio_devices::get_audio_devices();
+    let audio_output_devices = audio_output_devices::get_audio_output_devices();
 
     // Firmware Information
     let firmware = firmware::get_firmware_info(&dmidecode_output);
@@ -66,6 +68,7 @@ pub fn gather_system_info() -> SystemInfo {
         wifi_status,
         storage_devices,
         audio_devices,
+        audio_output_devices,
         firmware,
     }
 }
