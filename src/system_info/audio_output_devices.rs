@@ -1,0 +1,38 @@
+use crate::system_info::types::AudioDevice;
+use std::process::Command;
+
+pub fn get_audio_output_devices() -> Vec<AudioDevice> {
+    let mut devices = Vec::new();
+
+    // Use aplay instead of arecord to list playback (output) devices
+    if let Ok(output) = Command::new("aplay").args(&["-l"]).output() {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            for line in stdout.lines() {
+                // The output format is identical:
+                // "card 0: PCH [HDA Intel PCH], device 0: ALC1220 Analog..."
+                if line.starts_with("card") {
+                    if let Some(card_str) = line.split_whitespace().nth(1) {
+                        if let Ok(card) = card_str.trim_end_matches(':').parse::<u32>() {
+                            if let Some(device_part) = line.split("device").nth(1) {
+                                if let Some(device_str) = device_part.trim().split(':').next() {
+                                    if let Ok(device) = device_str.trim().parse::<u32>() {
+                                        let name = if let Some(name_part) = line.split(':').nth(2) {
+                                            name_part.trim().to_string()
+                                        } else {
+                                            format!("Output Device {}", device)
+                                        };
+
+                                        devices.push(AudioDevice { card, device, name });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    devices
+}
