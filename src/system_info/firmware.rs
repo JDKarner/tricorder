@@ -38,22 +38,31 @@ pub fn get_firmware_info(dmidecode_output: &str) -> FirmwareInfo {
 }
 
 fn parse_system_info(output: &str, firmware_info: &mut FirmwareInfo) {
+    let mut in_system_section = false;
     for line in output.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("Manufacturer:") {
-            let manufacturer = trimmed.trim_start_matches("Manufacturer:").trim();
-            if !manufacturer.is_empty() {
-                firmware_info.manufacturer = manufacturer.to_string();
-            }
-        } else if trimmed.starts_with("Product Name:") {
-            let product = trimmed.trim_start_matches("Product Name:").trim();
-            if !product.is_empty() {
-                firmware_info.product_name = product.to_string();
-            }
-        } else if trimmed.starts_with("Version:") {
-            let version = trimmed.trim_start_matches("Version:").trim();
-            if !version.is_empty() {
-                firmware_info.product_version = version.to_string();
+
+        if trimmed == "System Information" {
+            in_system_section = true;
+            continue;
+        }
+
+        if in_system_section {
+            if trimmed.starts_with("Manufacturer:") {
+                firmware_info.manufacturer = trimmed
+                    .trim_start_matches("Manufacturer:")
+                    .trim()
+                    .to_string();
+            } else if trimmed.starts_with("Product Name:") {
+                firmware_info.product_name = trimmed
+                    .trim_start_matches("Product Name:")
+                    .trim()
+                    .to_string();
+            } else if trimmed.starts_with("Version:") {
+                firmware_info.product_version =
+                    trimmed.trim_start_matches("Version:").trim().to_string();
+            } else if trimmed.is_empty() {
+                break; // Exit after the system section
             }
         }
     }
