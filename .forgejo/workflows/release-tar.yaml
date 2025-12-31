@@ -29,12 +29,13 @@ jobs:
           # Recreating your script logic
           mkdir -p dist/
           cp target/release/tricorder dist/
+          cp config.toml dist/
+          cp -r example/ dist/
 
           # Versioning
           CURRENT_TAG=$(git tag -l | tail -n 1 || echo "latest")
           tar -czvf "/tmp/tricorder-${CURRENT_TAG}.tar.gz" -C dist .
           mv "/tmp/tricorder-${CURRENT_TAG}.tar.gz" dist/
-          rm dist/tricorder
 
       - name: Upload Tarball
         uses: actions/upload-artifact@v3
