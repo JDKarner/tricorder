@@ -1,0 +1,41 @@
+# Tricorder Theme Configuration - Light Theme Example
+# Copy this file to config.toml and customize as desired
+
+[theme]
+# Light color scheme
+primary_color = "#0066CC"          # Blue accent color
+background_color = "#FFFFFF"       # White background
+panel_color = "#F5F5F5"            # Light gray panels
+text_color = "#333333"             # Dark gray text
+heading_color = "#000000"          # Black headings
+
+# Status colors
+success_color = "#2E7D32"          # Dark green for success
+warning_color = "#F57C00"          # Orange for warnings
+
+# UI element colors
+button_color = "#0066CC"           # Blue buttons
+button_hover_color = "#0088FF"     # Lighter blue on hover
+border_color = "#CCCCCC"           # Light gray borders
+selection_color = "#0066CC"        # Blue selection
+
+# Font sizes (in pixels)
+[font_sizes]
+heading = 24.0                     # Main heading size
+subheading = 18.0                  # Subheading/section title size
+body = 14.0                        # Normal body text size
+small = 12.0                       # Small text size
+monospace = 13.0                   # Monospace text (for JSON, code)
+
+# Spacing (in pixels)
+[spacing]
+section_spacing = 10.0             # Space between major sections
+item_spacing = 5.0                 # Space between items within a section
+button_padding = 6.0               # Padding inside buttons
+
+# Window settings
+[window]
+default_width = 1200.0             # Default window width
+default_height = 800.0             # Default window height
+min_width = 800.0                  # Minimum window width
+min_height = 600.0                 # Minimum window height

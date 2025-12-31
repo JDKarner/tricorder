@@ -30,8 +30,6 @@ text_color = "#E0E0E0"             # Primary text
 heading_color = "#FFFFFF"          # Headings and titles
 success_color = "#4CAF50"          # Success indicators
 warning_color = "#FFC107"          # Warning indicators
-error_color = "#F44336"            # Error indicators
-info_color = "#2196F3"             # Information indicators
 button_color = "#3A7BC8"           # Button backgrounds
 button_hover_color = "#5AA3E8"     # Button hover state
 border_color = "#404040"           # Borders and separators
@@ -59,7 +57,6 @@ Controls spacing and padding. Values are in pixels.
 [spacing]
 section_spacing = 10.0             # Space between major sections
 item_spacing = 5.0                 # Space between items in a section
-group_padding = 8.0                # Padding inside panels
 button_padding = 6.0               # Padding inside buttons
 ```
 
@@ -103,6 +100,8 @@ background_color = "#1E1E1E"
 panel_color = "#2D2D2D"
 text_color = "#E0E0E0"
 heading_color = "#FFFFFF"
+success_color = "#4CAF50"
+warning_color = "#FFC107"
 ```
 
 ### Light Theme
@@ -162,8 +161,6 @@ text_color = "#839496"
 heading_color = "#93A1A1"
 success_color = "#859900"
 warning_color = "#B58900"
-error_color = "#DC322F"
-info_color = "#268BD2"
 button_color = "#268BD2"
 button_hover_color = "#2AA198"
 border_color = "#586E75"
@@ -183,8 +180,6 @@ text_color = "#ECEFF4"
 heading_color = "#E5E9F0"
 success_color = "#A3BE8C"
 warning_color = "#EBCB8B"
-error_color = "#BF616A"
-info_color = "#88C0D0"
 button_color = "#5E81AC"
 button_hover_color = "#81A1C1"
 border_color = "#4C566A"
@@ -204,8 +199,6 @@ text_color = "#F8F8F2"
 heading_color = "#F8F8F2"
 success_color = "#50FA7B"
 warning_color = "#FFB86C"
-error_color = "#FF5555"
-info_color = "#8BE9FD"
 button_color = "#BD93F9"
 button_hover_color = "#FF79C6"
 border_color = "#6272A4"
@@ -299,8 +292,6 @@ text_color = "#E0E0E0"
 heading_color = "#FFFFFF"
 success_color = "#4CAF50"
 warning_color = "#FFC107"
-error_color = "#F44336"
-info_color = "#2196F3"
 button_color = "#3A7BC8"
 button_hover_color = "#5AA3E8"
 border_color = "#404040"
@@ -316,7 +307,6 @@ monospace = 13.0
 [spacing]
 section_spacing = 10.0
 item_spacing = 5.0
-group_padding = 8.0
 button_padding = 6.0
 
 [window]

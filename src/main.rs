@@ -9,20 +9,20 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use sysinfo::{Disks, System};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ThemeConfig {
+#[derive(Debug, Clone, Deserialize)]
+struct Config {
     #[serde(default)]
-    theme: ColorScheme,
+    theme: ThemeConfig,
     #[serde(default)]
     font_sizes: FontSizes,
     #[serde(default)]
     spacing: Spacing,
     #[serde(default)]
-    window: WindowSettings,
+    window: WindowConfig,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ColorScheme {
+#[derive(Debug, Clone, Deserialize)]
+struct ThemeConfig {
     #[serde(default = "default_primary_color")]
     primary_color: String,
     #[serde(default = "default_background_color")]
@@ -37,10 +37,6 @@ struct ColorScheme {
     success_color: String,
     #[serde(default = "default_warning_color")]
     warning_color: String,
-    #[serde(default = "default_error_color")]
-    error_color: String,
-    #[serde(default = "default_info_color")]
-    info_color: String,
     #[serde(default = "default_button_color")]
     button_color: String,
     #[serde(default = "default_button_hover_color")]
@@ -51,7 +47,7 @@ struct ColorScheme {
     selection_color: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct FontSizes {
     #[serde(default = "default_heading_size")]
     heading: f32,
@@ -65,23 +61,21 @@ struct FontSizes {
     monospace: f32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct Spacing {
     #[serde(default = "default_section_spacing")]
     section_spacing: f32,
     #[serde(default = "default_item_spacing")]
     item_spacing: f32,
-    #[serde(default = "default_group_padding")]
-    group_padding: f32,
     #[serde(default = "default_button_padding")]
     button_padding: f32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct WindowSettings {
-    #[serde(default = "default_window_width")]
+#[derive(Debug, Clone, Deserialize)]
+struct WindowConfig {
+    #[serde(default = "default_width")]
     default_width: f32,
-    #[serde(default = "default_window_height")]
+    #[serde(default = "default_height")]
     default_height: f32,
     #[serde(default = "default_min_width")]
     min_width: f32,
@@ -110,12 +104,6 @@ fn default_success_color() -> String {
 }
 fn default_warning_color() -> String {
     "#FFC107".to_string()
-}
-fn default_error_color() -> String {
-    "#F44336".to_string()
-}
-fn default_info_color() -> String {
-    "#2196F3".to_string()
 }
 fn default_button_color() -> String {
     "#3A7BC8".to_string()
@@ -154,18 +142,15 @@ fn default_section_spacing() -> f32 {
 fn default_item_spacing() -> f32 {
     5.0
 }
-fn default_group_padding() -> f32 {
-    8.0
-}
 fn default_button_padding() -> f32 {
     6.0
 }
 
 // Default window functions
-fn default_window_width() -> f32 {
+fn default_width() -> f32 {
     1200.0
 }
-fn default_window_height() -> f32 {
+fn default_height() -> f32 {
     800.0
 }
 fn default_min_width() -> f32 {
@@ -175,7 +160,18 @@ fn default_min_height() -> f32 {
     600.0
 }
 
-impl Default for ColorScheme {
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            theme: ThemeConfig::default(),
+            font_sizes: FontSizes::default(),
+            spacing: Spacing::default(),
+            window: WindowConfig::default(),
+        }
+    }
+}
+
+impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
             primary_color: default_primary_color(),
@@ -185,8 +181,6 @@ impl Default for ColorScheme {
             heading_color: default_heading_color(),
             success_color: default_success_color(),
             warning_color: default_warning_color(),
-            error_color: default_error_color(),
-            info_color: default_info_color(),
             button_color: default_button_color(),
             button_hover_color: default_button_hover_color(),
             border_color: default_border_color(),
@@ -212,56 +206,23 @@ impl Default for Spacing {
         Self {
             section_spacing: default_section_spacing(),
             item_spacing: default_item_spacing(),
-            group_padding: default_group_padding(),
             button_padding: default_button_padding(),
         }
     }
 }
 
-impl Default for WindowSettings {
+impl Default for WindowConfig {
     fn default() -> Self {
         Self {
-            default_width: default_window_width(),
-            default_height: default_window_height(),
+            default_width: default_width(),
+            default_height: default_height(),
             min_width: default_min_width(),
             min_height: default_min_height(),
         }
     }
 }
 
-impl Default for ThemeConfig {
-    fn default() -> Self {
-        Self {
-            theme: ColorScheme::default(),
-            font_sizes: FontSizes::default(),
-            spacing: Spacing::default(),
-            window: WindowSettings::default(),
-        }
-    }
-}
-
-fn load_theme_config() -> ThemeConfig {
-    let mut config_paths = vec![
-        PathBuf::from("config.toml"),
-        PathBuf::from("tricorder.toml"),
-    ];
-
-    if let Some(config_dir) = dirs::config_dir() {
-        config_paths.push(config_dir.join("tricorder").join("config.toml"));
-    }
-
-    for path in config_paths {
-        if let Ok(contents) = fs::read_to_string(&path) {
-            if let Ok(config) = toml::from_str::<ThemeConfig>(&contents) {
-                return config;
-            }
-        }
-    }
-
-    ThemeConfig::default()
-}
-
-fn hex_to_color32(hex: &str) -> egui::Color32 {
+fn parse_color(hex: &str) -> egui::Color32 {
     let hex = hex.trim_start_matches('#');
 
     if hex.len() == 6 {
@@ -280,37 +241,82 @@ fn hex_to_color32(hex: &str) -> egui::Color32 {
     }
 }
 
-fn apply_theme(ctx: &egui::Context, config: &ThemeConfig) {
+fn load_config() -> Config {
+    let mut config_paths = vec![
+        PathBuf::from("config.toml"),
+        PathBuf::from("tricorder.toml"),
+    ];
+
+    if let Some(config_dir) = dirs::config_dir() {
+        config_paths.push(config_dir.join("tricorder").join("config.toml"));
+    }
+
+    for path in config_paths {
+        if let Ok(contents) = fs::read_to_string(&path) {
+            if let Ok(config) = toml::from_str::<Config>(&contents) {
+                return config;
+            }
+        }
+    }
+
+    Config::default()
+}
+
+fn apply_theme(ctx: &egui::Context, config: &Config) {
     let mut style = (*ctx.style()).clone();
-    let theme = &config.theme;
-    let spacing = &config.spacing;
 
     // Apply colors
-    style.visuals.window_fill = hex_to_color32(&theme.background_color);
-    style.visuals.panel_fill = hex_to_color32(&theme.panel_color);
-    style.visuals.faint_bg_color = hex_to_color32(&theme.panel_color);
+    style.visuals.widgets.noninteractive.bg_fill = parse_color(&config.theme.panel_color);
+    style.visuals.widgets.inactive.bg_fill = parse_color(&config.theme.button_color);
+    style.visuals.widgets.hovered.bg_fill = parse_color(&config.theme.button_hover_color);
+    style.visuals.widgets.active.bg_fill = parse_color(&config.theme.primary_color);
 
-    style.visuals.widgets.noninteractive.bg_fill = hex_to_color32(&theme.panel_color);
-    style.visuals.widgets.noninteractive.fg_stroke.color = hex_to_color32(&theme.text_color);
+    style.visuals.widgets.noninteractive.fg_stroke.color = parse_color(&config.theme.text_color);
+    style.visuals.widgets.inactive.fg_stroke.color = parse_color(&config.theme.text_color);
+    style.visuals.widgets.hovered.fg_stroke.color = parse_color(&config.theme.text_color);
+    style.visuals.widgets.active.fg_stroke.color = parse_color(&config.theme.text_color);
 
-    style.visuals.widgets.inactive.bg_fill = hex_to_color32(&theme.button_color);
-    style.visuals.widgets.inactive.fg_stroke.color = hex_to_color32(&theme.text_color);
+    style.visuals.window_fill = parse_color(&config.theme.background_color);
+    style.visuals.panel_fill = parse_color(&config.theme.background_color);
+    style.visuals.extreme_bg_color = parse_color(&config.theme.panel_color);
 
-    style.visuals.widgets.hovered.bg_fill = hex_to_color32(&theme.button_hover_color);
-    style.visuals.widgets.hovered.fg_stroke.color = hex_to_color32(&theme.heading_color);
+    style.visuals.selection.bg_fill = parse_color(&config.theme.selection_color);
+    style.visuals.selection.stroke.color = parse_color(&config.theme.text_color);
 
-    style.visuals.widgets.active.bg_fill = hex_to_color32(&theme.primary_color);
-    style.visuals.widgets.active.fg_stroke.color = hex_to_color32(&theme.heading_color);
-
-    style.visuals.selection.bg_fill = hex_to_color32(&theme.selection_color);
-    style.visuals.selection.stroke.color = hex_to_color32(&theme.heading_color);
-
-    style.visuals.window_stroke.color = hex_to_color32(&theme.border_color);
-    style.visuals.widgets.noninteractive.bg_stroke.color = hex_to_color32(&theme.border_color);
+    style.visuals.widgets.noninteractive.bg_stroke.color = parse_color(&config.theme.border_color);
+    style.visuals.widgets.inactive.bg_stroke.color = parse_color(&config.theme.border_color);
 
     // Apply spacing
-    style.spacing.item_spacing = egui::vec2(spacing.item_spacing, spacing.item_spacing);
-    style.spacing.button_padding = egui::vec2(spacing.button_padding, spacing.button_padding);
+    style.spacing.item_spacing =
+        egui::vec2(config.spacing.item_spacing, config.spacing.item_spacing);
+    style.spacing.button_padding =
+        egui::vec2(config.spacing.button_padding, config.spacing.button_padding);
+
+    // Apply text styles with font sizes
+    let mut text_styles = std::collections::BTreeMap::new();
+
+    text_styles.insert(
+        egui::TextStyle::Heading,
+        egui::FontId::proportional(config.font_sizes.heading),
+    );
+    text_styles.insert(
+        egui::TextStyle::Body,
+        egui::FontId::proportional(config.font_sizes.body),
+    );
+    text_styles.insert(
+        egui::TextStyle::Monospace,
+        egui::FontId::monospace(config.font_sizes.monospace),
+    );
+    text_styles.insert(
+        egui::TextStyle::Button,
+        egui::FontId::proportional(config.font_sizes.body),
+    );
+    text_styles.insert(
+        egui::TextStyle::Small,
+        egui::FontId::proportional(config.font_sizes.small),
+    );
+
+    style.text_styles = text_styles;
 
     ctx.set_style(style);
 }
@@ -421,7 +427,7 @@ struct TricorderApp {
     is_loading: Arc<Mutex<bool>>,
     show_json: bool,
     audio_testing: Option<AudioTesting>,
-    theme_config: ThemeConfig,
+    config: Config,
 }
 
 struct AudioTesting {
@@ -435,7 +441,7 @@ impl Default for TricorderApp {
     fn default() -> Self {
         let system_info = Arc::new(Mutex::new(SystemInfo::default()));
         let is_loading = Arc::new(Mutex::new(true));
-        let theme_config = load_theme_config();
+        let config = load_config();
 
         // Start gathering system information in background thread
         let system_info_clone = Arc::clone(&system_info);
@@ -451,7 +457,7 @@ impl Default for TricorderApp {
             is_loading,
             show_json: false,
             audio_testing: None,
-            theme_config,
+            config,
         }
     }
 }
@@ -459,7 +465,7 @@ impl Default for TricorderApp {
 impl eframe::App for TricorderApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Apply theme
-        apply_theme(ctx, &self.theme_config);
+        apply_theme(ctx, &self.config);
 
         // Request repaint while loading or testing audio
         if *self.is_loading.lock().unwrap() || self.audio_testing.is_some() {
@@ -467,13 +473,8 @@ impl eframe::App for TricorderApp {
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            // Apply heading with custom size
-            ui.label(
-                egui::RichText::new("🖖 Tricorder - System Diagnostic Tool")
-                    .size(self.theme_config.font_sizes.heading)
-                    .color(hex_to_color32(&self.theme_config.theme.heading_color)),
-            );
-            ui.add_space(self.theme_config.spacing.section_spacing);
+            ui.heading("🖖 Tricorder - System Diagnostic Tool");
+            ui.add_space(self.config.spacing.section_spacing);
 
             let is_loading = *self.is_loading.lock().unwrap();
 
@@ -504,7 +505,7 @@ impl eframe::App for TricorderApp {
                     ui.checkbox(&mut self.show_json, "Show JSON");
                 });
 
-                ui.add_space(10.0);
+                ui.add_space(self.config.spacing.section_spacing);
 
                 if self.show_json {
                     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -514,7 +515,7 @@ impl eframe::App for TricorderApp {
                     });
                 } else {
                     egui::ScrollArea::vertical().show(ui, |ui| {
-                        render_system_info(ui, &info, &mut self.audio_testing, &self.theme_config);
+                        render_system_info(ui, &info, &mut self.audio_testing, &self.config);
                     });
                 }
             }
@@ -526,7 +527,7 @@ fn render_system_info(
     ui: &mut egui::Ui,
     info: &SystemInfo,
     audio_testing: &mut Option<AudioTesting>,
-    theme_config: &ThemeConfig,
+    config: &Config,
 ) {
     // Two-column layout for top section
     ui.columns(2, |columns| {
@@ -535,13 +536,21 @@ fn render_system_info(
             ui.set_min_width(500.0);
             ui.label(
                 egui::RichText::new("Operating System")
-                    .size(theme_config.font_sizes.subheading)
-                    .strong()
-                    .color(hex_to_color32(&theme_config.theme.heading_color)),
+                    .size(config.font_sizes.subheading)
+                    .color(parse_color(&config.theme.heading_color))
+                    .strong(),
             );
-            ui.label(format!("OS: {}", info.os_name));
-            ui.label(format!("Version: {}", info.os_version));
-            ui.label(format!("Kernel: {}", info.kernel_version));
+            ui.label(
+                egui::RichText::new(format!("OS: {}", info.os_name)).size(config.font_sizes.body),
+            );
+            ui.label(
+                egui::RichText::new(format!("Version: {}", info.os_version))
+                    .size(config.font_sizes.body),
+            );
+            ui.label(
+                egui::RichText::new(format!("Kernel: {}", info.kernel_version))
+                    .size(config.font_sizes.body),
+            );
         });
 
         // Right column: CPU
@@ -549,16 +558,22 @@ fn render_system_info(
             ui.set_min_width(500.0);
             ui.label(
                 egui::RichText::new("CPU Information")
-                    .size(theme_config.font_sizes.subheading)
-                    .strong()
-                    .color(hex_to_color32(&theme_config.theme.heading_color)),
+                    .size(config.font_sizes.subheading)
+                    .color(parse_color(&config.theme.heading_color))
+                    .strong(),
             );
-            ui.label(format!("Model: {}", info.cpu_model));
-            ui.label(format!("Cores: {}", info.cpu_cores));
+            ui.label(
+                egui::RichText::new(format!("Model: {}", info.cpu_model))
+                    .size(config.font_sizes.body),
+            );
+            ui.label(
+                egui::RichText::new(format!("Cores: {}", info.cpu_cores))
+                    .size(config.font_sizes.body),
+            );
         });
     });
 
-    ui.add_space(theme_config.spacing.section_spacing);
+    ui.add_space(config.spacing.section_spacing);
 
     // Two-column layout for main content
     ui.columns(2, |columns| {
@@ -569,29 +584,48 @@ fn render_system_info(
                 ui.set_min_width(500.0);
                 ui.label(
                     egui::RichText::new("Memory Information")
-                        .size(theme_config.font_sizes.subheading)
-                        .strong()
-                        .color(hex_to_color32(&theme_config.theme.heading_color)),
+                        .size(config.font_sizes.subheading)
+                        .color(parse_color(&config.theme.heading_color))
+                        .strong(),
                 );
-                ui.label(format!("Total Capacity: {} GB", info.total_memory_gb));
+                ui.label(
+                    egui::RichText::new(format!("Total Capacity: {} GB", info.total_memory_gb))
+                        .size(config.font_sizes.body),
+                );
 
                 if !info.memory_modules.is_empty() {
-                    ui.add_space(5.0);
-                    ui.label("Memory Modules:");
+                    ui.add_space(config.spacing.item_spacing);
+                    ui.label(egui::RichText::new("Memory Modules:").size(config.font_sizes.body));
                     egui::ScrollArea::vertical()
                         .id_source("memory_modules_scroll_area")
                         .max_height(300.0)
                         .show(ui, |ui| {
                             for module in &info.memory_modules {
                                 ui.group(|ui| {
-                                    ui.label(format!("Slot: {}", module.slot));
-                                    ui.label(format!("Part Number: {}", module.part_number));
-                                    ui.label(format!("Size: {}", module.size));
-                                    ui.label(format!("Speed: {}", module.speed));
+                                    ui.label(
+                                        egui::RichText::new(format!("Slot: {}", module.slot))
+                                            .size(config.font_sizes.body),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "Part Number: {}",
+                                            module.part_number
+                                        ))
+                                        .size(config.font_sizes.body),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!("Size: {}", module.size))
+                                            .size(config.font_sizes.body),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!("Speed: {}", module.speed))
+                                            .size(config.font_sizes.body),
+                                    );
                                     if let Some(warning) = &module.speed_warning {
-                                        ui.colored_label(
-                                            egui::Color32::from_rgb(255, 165, 0),
-                                            format!("⚠️  {}", warning),
+                                        ui.label(
+                                            egui::RichText::new(format!("⚠️  {}", warning))
+                                                .size(config.font_sizes.body)
+                                                .color(parse_color(&config.theme.warning_color)),
                                         );
                                     }
                                 });
@@ -600,77 +634,121 @@ fn render_system_info(
                 }
 
                 if let Some(warning) = &info.memory_warning {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(255, 165, 0),
-                        format!("⚠️  {}", warning),
+                    ui.add_space(config.spacing.item_spacing);
+                    ui.label(
+                        egui::RichText::new(format!("⚠️  {}", warning))
+                            .size(config.font_sizes.body)
+                            .color(parse_color(&config.theme.warning_color)),
                     );
                 }
             });
 
-            ui.add_space(10.0);
+            ui.add_space(config.spacing.section_spacing);
 
             // Firmware
 
             ui.group(|ui| {
                 ui.set_min_width(500.0);
 
-                ui.strong("Firmware");
+                ui.label(
+                    egui::RichText::new("Firmware")
+                        .size(config.font_sizes.subheading)
+                        .color(parse_color(&config.theme.heading_color))
+                        .strong(),
+                );
 
-                ui.label(format!(
-                    "Motherboard Vendor: {}",
-                    info.firmware.motherboard_vendor
-                ));
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Motherboard Vendor: {}",
+                        info.firmware.motherboard_vendor
+                    ))
+                    .size(config.font_sizes.body),
+                );
 
-                ui.label(format!(
-                    "Motherboard Version: {}",
-                    info.firmware.motherboard_version
-                ));
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Motherboard Version: {}",
+                        info.firmware.motherboard_version
+                    ))
+                    .size(config.font_sizes.body),
+                );
 
-                ui.label(format!(
-                    "Motherboard Date: {}",
-                    info.firmware.motherboard_date
-                ));
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Motherboard Date: {}",
+                        info.firmware.motherboard_date
+                    ))
+                    .size(config.font_sizes.body),
+                );
 
-                ui.add_space(5.0);
+                ui.add_space(config.spacing.item_spacing);
 
-                ui.label(format!("Manufacturer: {}", info.firmware.manufacturer));
+                ui.label(
+                    egui::RichText::new(format!("Manufacturer: {}", info.firmware.manufacturer))
+                        .size(config.font_sizes.body),
+                );
 
-                ui.label(format!("Product: {}", info.firmware.product_name));
+                ui.label(
+                    egui::RichText::new(format!("Product: {}", info.firmware.product_name))
+                        .size(config.font_sizes.body),
+                );
 
-                ui.label(format!("Version: {}", info.firmware.product_version));
+                ui.label(
+                    egui::RichText::new(format!("Version: {}", info.firmware.product_version))
+                        .size(config.font_sizes.body),
+                );
 
-                ui.add_space(5.0);
+                ui.add_space(config.spacing.item_spacing);
 
-                ui.label(format!("Thelio IO: {}", info.firmware.thelio_io_device));
+                ui.label(
+                    egui::RichText::new(format!("Thelio IO: {}", info.firmware.thelio_io_device))
+                        .size(config.font_sizes.body),
+                );
 
                 if !info.firmware.warnings.is_empty() {
-                    ui.add_space(5.0);
-
+                    ui.add_space(config.spacing.item_spacing);
                     for warning in &info.firmware.warnings {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(255, 165, 0),
-                            format!("⚠️  {}", warning),
+                        ui.label(
+                            egui::RichText::new(format!("⚠️  {}", warning))
+                                .size(config.font_sizes.body)
+                                .color(parse_color(&config.theme.warning_color)),
                         );
                     }
                 }
             });
 
-            ui.add_space(10.0);
+            ui.add_space(config.spacing.section_spacing);
 
             // Audio devices
             ui.group(|ui| {
                 ui.set_max_width(500.0);
-                ui.strong("Audio Input Devices");
+                ui.label(
+                    egui::RichText::new("Audio Input Devices")
+                        .size(config.font_sizes.subheading)
+                        .color(parse_color(&config.theme.heading_color))
+                        .strong(),
+                );
                 if info.audio_devices.is_empty() {
-                    ui.label("No audio input devices detected");
-                    ui.label("Note: Install 'alsa-utils' package for audio device detection");
+                    ui.label(
+                        egui::RichText::new("No audio input devices detected")
+                            .size(config.font_sizes.body),
+                    );
+                    ui.label(
+                        egui::RichText::new(
+                            "Note: Install 'alsa-utils' package for audio device detection",
+                        )
+                        .size(config.font_sizes.small),
+                    );
                 } else {
                     for device in &info.audio_devices {
                         ui.horizontal(|ui| {
-                            ui.label(format!(
-                                "Card {}, Device {}: {}",
-                                device.card, device.device, device.name
-                            ));
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Card {}, Device {}: {}",
+                                    device.card, device.device, device.name
+                                ))
+                                .size(config.font_sizes.body),
+                            );
 
                             let is_testing = audio_testing
                                 .as_ref()
@@ -707,7 +785,10 @@ fn render_system_info(
                                                     egui::Color32::from_rgb(100, 150, 255)
                                                 }),
                                         );
-                                        ui.label("Speak into the microphone");
+                                        ui.label(
+                                            egui::RichText::new("Speak into the microphone")
+                                                .size(config.font_sizes.small),
+                                        );
                                     });
                                 }
                             } else {
@@ -726,60 +807,98 @@ fn render_system_info(
             // GPU
             ui.group(|ui| {
                 ui.set_min_width(500.0);
-                ui.strong("GPU Information");
+                ui.label(
+                    egui::RichText::new("GPU Information")
+                        .size(config.font_sizes.subheading)
+                        .color(parse_color(&config.theme.heading_color))
+                        .strong(),
+                );
                 if info.gpus.is_empty() {
-                    ui.label("No GPUs detected");
+                    ui.label(egui::RichText::new("No GPUs detected").size(config.font_sizes.body));
                 } else {
                     for gpu in &info.gpus {
-                        ui.label(format!("• {}", gpu));
+                        ui.label(
+                            egui::RichText::new(format!("• {}", gpu)).size(config.font_sizes.body),
+                        );
                     }
                 }
             });
 
-            ui.add_space(5.0);
+            ui.add_space(config.spacing.item_spacing);
 
             // WiFi
             ui.group(|ui| {
                 ui.set_min_width(500.0);
-                ui.strong("WiFi Status");
+                ui.label(
+                    egui::RichText::new("WiFi Status")
+                        .size(config.font_sizes.subheading)
+                        .color(parse_color(&config.theme.heading_color))
+                        .strong(),
+                );
 
                 if info.wifi_status.detected {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(255, 165, 0),
-                        "⚠️  WiFi Hardware DETECTED",
+                    ui.label(
+                        egui::RichText::new("⚠️  WiFi Hardware DETECTED")
+                            .size(config.font_sizes.body)
+                            .color(parse_color(&config.theme.warning_color)),
                     );
-                    ui.add_space(5.0);
+                    ui.add_space(config.spacing.item_spacing);
 
                     for device in &info.wifi_status.devices {
                         ui.group(|ui| {
-                            ui.label(format!("Interface: {}", device.interface));
-                            ui.label(format!("Hardware: {}", device.hardware));
-                            ui.label(format!("Driver: {}", device.driver));
+                            ui.label(
+                                egui::RichText::new(format!("Interface: {}", device.interface))
+                                    .size(config.font_sizes.body),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!("Hardware: {}", device.hardware))
+                                    .size(config.font_sizes.body),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!("Driver: {}", device.driver))
+                                    .size(config.font_sizes.body),
+                            );
                             if !device.mac_address.is_empty() {
-                                ui.label(format!("MAC: {}", device.mac_address));
+                                ui.label(
+                                    egui::RichText::new(format!("MAC: {}", device.mac_address))
+                                        .size(config.font_sizes.body),
+                                );
                             }
                         });
                     }
                 } else {
-                    ui.colored_label(egui::Color32::from_rgb(100, 200, 100), "✓ No WiFi detected");
+                    ui.label(
+                        egui::RichText::new("✓ No WiFi detected")
+                            .size(config.font_sizes.body)
+                            .color(parse_color(&config.theme.success_color)),
+                    );
                 }
 
-                ui.add_space(5.0);
-                ui.colored_label(
-                    egui::Color32::from_rgb(255, 165, 0),
-                    format!("⚠️  {}", info.wifi_status.warning),
+                ui.add_space(config.spacing.item_spacing);
+                ui.label(
+                    egui::RichText::new(format!("⚠️  {}", info.wifi_status.warning))
+                        .size(config.font_sizes.body)
+                        .color(parse_color(&config.theme.warning_color)),
                 );
             });
 
-            ui.add_space(5.0);
+            ui.add_space(config.spacing.item_spacing);
 
             // Storage
             // need to make this panel wider, split partition info into second column
             ui.group(|ui| {
                 ui.set_min_width(500.00);
-                ui.strong("Storage Devices");
+                ui.label(
+                    egui::RichText::new("Storage Devices")
+                        .size(config.font_sizes.subheading)
+                        .color(parse_color(&config.theme.heading_color))
+                        .strong(),
+                );
                 if info.storage_devices.is_empty() {
-                    ui.label("No storage devices detected");
+                    ui.label(
+                        egui::RichText::new("No storage devices detected")
+                            .size(config.font_sizes.body),
+                    );
                 } else {
                     egui::ScrollArea::vertical()
                         .id_source("storage_devices_scroll_area")
@@ -791,18 +910,45 @@ fn render_system_info(
                                         // Left column: Device Info
                                         ui.vertical(|ui| {
                                             ui.set_width(200.0);
-                                            ui.label(format!("Device: {}", device.name));
-                                            ui.label(format!("Model: {}", device.model));
-                                            ui.label(format!("Size: {}", device.size));
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "Device: {}",
+                                                    device.name
+                                                ))
+                                                .size(config.font_sizes.body),
+                                            );
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "Model: {}",
+                                                    device.model
+                                                ))
+                                                .size(config.font_sizes.body),
+                                            );
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "Size: {}",
+                                                    device.size
+                                                ))
+                                                .size(config.font_sizes.body),
+                                            );
                                         });
 
                                         // Right column: Partitions
                                         if !device.partitions.is_empty() {
                                             ui.separator();
                                             ui.vertical(|ui| {
-                                                ui.label("Partitions:");
+                                                ui.label(
+                                                    egui::RichText::new("Partitions:")
+                                                        .size(config.font_sizes.body),
+                                                );
                                                 for partition in &device.partitions {
-                                                    ui.label(format!("  • {}", partition));
+                                                    ui.label(
+                                                        egui::RichText::new(format!(
+                                                            "  • {}",
+                                                            partition
+                                                        ))
+                                                        .size(config.font_sizes.small),
+                                                    );
                                                 }
                                             });
                                         }
@@ -1440,7 +1586,7 @@ fn get_firmware_info(dmidecode_output: &str) -> FirmwareInfo {
         if output.status.success() {
             let stdout = String::from_utf8_lossy(&output.stdout);
 
-            if let Some(line) = stdout.lines().find(|l| l.contains("System76 Thelio Io 2")) {
+            if let Some(line) = stdout.lines().find(|l| l.contains("Thelio IO")) {
                 firmware_info.thelio_io_device = line.to_string();
             } else {
                 firmware_info
@@ -1460,78 +1606,50 @@ fn get_firmware_info(dmidecode_output: &str) -> FirmwareInfo {
 }
 
 fn parse_bios_info(output: &str, firmware_info: &mut FirmwareInfo) {
-    let mut in_bios_section = false;
     for line in output.lines() {
         let trimmed = line.trim();
-
-        if trimmed == "BIOS Information" {
-            in_bios_section = true;
-            continue;
-        }
-
-        if in_bios_section {
-            if trimmed.starts_with("Vendor:") {
-                firmware_info.motherboard_vendor =
-                    trimmed.trim_start_matches("Vendor:").trim().to_string();
-            } else if trimmed.starts_with("Version:") {
-                firmware_info.motherboard_version =
-                    trimmed.trim_start_matches("Version:").trim().to_string();
-            } else if trimmed.starts_with("Release Date:") {
-                firmware_info.motherboard_date = trimmed
-                    .trim_start_matches("Release Date:")
-                    .trim()
-                    .to_string();
-            } else if trimmed.is_empty() {
-                break; // Exit after the BIOS section
-            }
+        if trimmed.starts_with("Vendor:") {
+            firmware_info.motherboard_vendor =
+                trimmed.trim_start_matches("Vendor:").trim().to_string();
+        } else if trimmed.starts_with("Version:") {
+            firmware_info.motherboard_version =
+                trimmed.trim_start_matches("Version:").trim().to_string();
+        } else if trimmed.starts_with("Release Date:") {
+            firmware_info.motherboard_date = trimmed
+                .trim_start_matches("Release Date:")
+                .trim()
+                .to_string();
         }
     }
 }
 
 fn parse_system_info(output: &str, firmware_info: &mut FirmwareInfo) {
-    let mut in_system_section = false;
     for line in output.lines() {
         let trimmed = line.trim();
-
-        if trimmed == "System Information" {
-            in_system_section = true;
-            continue;
-        }
-
-        if in_system_section {
-            if trimmed.starts_with("Manufacturer:") {
-                firmware_info.manufacturer = trimmed
-                    .trim_start_matches("Manufacturer:")
-                    .trim()
-                    .to_string();
-            } else if trimmed.starts_with("Product Name:") {
-                firmware_info.product_name = trimmed
-                    .trim_start_matches("Product Name:")
-                    .trim()
-                    .to_string();
-            } else if trimmed.starts_with("Version:") {
-                firmware_info.product_version =
-                    trimmed.trim_start_matches("Version:").trim().to_string();
-            } else if trimmed.is_empty() {
-                break; // Exit after the system section
-            }
+        if trimmed.starts_with("Manufacturer:") {
+            firmware_info.manufacturer = trimmed
+                .trim_start_matches("Manufacturer:")
+                .trim()
+                .to_string();
+        } else if trimmed.starts_with("Product Name:") {
+            firmware_info.product_name = trimmed
+                .trim_start_matches("Product Name:")
+                .trim()
+                .to_string();
+        } else if trimmed.starts_with("Version:") {
+            firmware_info.product_version =
+                trimmed.trim_start_matches("Version:").trim().to_string();
         }
     }
 }
 
 fn main() -> Result<(), eframe::Error> {
-    let theme_config = load_theme_config();
+    let config = load_config();
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([
-                theme_config.window.default_width,
-                theme_config.window.default_height,
-            ])
-            .with_min_inner_size([
-                theme_config.window.min_width,
-                theme_config.window.min_height,
-            ]),
+            .with_inner_size([config.window.default_width, config.window.default_height])
+            .with_min_inner_size([config.window.min_width, config.window.min_height]),
         ..Default::default()
     };
 

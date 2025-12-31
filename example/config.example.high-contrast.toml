@@ -13,8 +13,6 @@ heading_color = "#FFFF00"          # Bright yellow headings
 # Status colors (bright and saturated)
 success_color = "#00FF00"          # Bright green for success
 warning_color = "#FFAA00"          # Bright orange for warnings
-error_color = "#FF0000"            # Bright red for errors
-info_color = "#00AAFF"             # Bright blue for info
 
 # UI element colors
 button_color = "#0088FF"           # Bright blue buttons
@@ -34,7 +32,6 @@ monospace = 15.0                   # Larger monospace text
 [spacing]
 section_spacing = 15.0             # More space between sections
 item_spacing = 8.0                 # More space between items
-group_padding = 12.0               # More padding in groups
 button_padding = 8.0               # More padding in buttons
 
 # Window settings
