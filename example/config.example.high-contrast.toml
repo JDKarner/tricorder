@@ -1,0 +1,42 @@
+# Tricorder Theme Configuration - High Contrast Theme Example
+# Copy this file to config.toml and customize as desired
+# This theme provides maximum contrast for better accessibility
+
+[theme]
+# High contrast color scheme
+primary_color = "#00FFFF"          # Bright cyan accent
+background_color = "#000000"       # Pure black background
+panel_color = "#1A1A1A"            # Very dark gray panels
+text_color = "#FFFFFF"             # Pure white text
+heading_color = "#FFFF00"          # Bright yellow headings
+
+# Status colors (bright and saturated)
+success_color = "#00FF00"          # Bright green for success
+warning_color = "#FFAA00"          # Bright orange for warnings
+
+# UI element colors
+button_color = "#0088FF"           # Bright blue buttons
+button_hover_color = "#00DDFF"     # Bright cyan on hover
+border_color = "#888888"           # Medium gray borders
+selection_color = "#00FFFF"        # Cyan selection
+
+# Font sizes (slightly larger for accessibility)
+[font_sizes]
+heading = 28.0                     # Larger main heading
+subheading = 20.0                  # Larger subheadings
+body = 16.0                        # Larger body text
+small = 14.0                       # Larger small text
+monospace = 15.0                   # Larger monospace text
+
+# Spacing (more generous for easier reading)
+[spacing]
+section_spacing = 15.0             # More space between sections
+item_spacing = 8.0                 # More space between items
+button_padding = 8.0               # More padding in buttons
+
+# Window settings
+[window]
+default_width = 1200.0             # Default window width
+default_height = 800.0             # Default window height
+min_width = 800.0                  # Minimum window width
+min_height = 600.0                 # Minimum window height

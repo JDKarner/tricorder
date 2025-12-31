@@ -1,0 +1,42 @@
+# Tricorder Theme Configuration - System76 Inspired Theme
+# Copy this file to config.toml and customize as desired
+# Features System76's signature orange with a modern dark interface
+
+[theme]
+# System76 orange accent color scheme
+primary_color = "#FF6D00"          # System76 signature orange
+background_color = "#1A1A1A"       # Dark charcoal background
+panel_color = "#2B2B2B"            # Slightly lighter panels
+text_color = "#E8E8E8"             # Light gray text
+heading_color = "#FFFFFF"          # Pure white headings
+
+# Status colors
+success_color = "#66BB6A"          # Green for success
+warning_color = "#FFA726"          # Orange for warnings
+
+# UI element colors
+button_color = "#FF6D00"           # Orange buttons
+button_hover_color = "#FF8A3D"     # Lighter orange on hover
+border_color = "#424242"           # Medium gray borders
+selection_color = "#FF6D00"        # Orange selection
+
+# Font sizes (in pixels)
+[font_sizes]
+heading = 24.0                     # Main heading size
+subheading = 18.0                  # Subheading/section title size
+body = 14.0                        # Normal body text size
+small = 12.0                       # Small text size
+monospace = 13.0                   # Monospace text (for JSON, code)
+
+# Spacing (in pixels)
+[spacing]
+section_spacing = 10.0             # Space between major sections
+item_spacing = 5.0                 # Space between items within a section
+button_padding = 6.0               # Padding inside buttons
+
+# Window settings
+[window]
+default_width = 1200.0             # Default window width
+default_height = 800.0             # Default window height
+min_width = 800.0                  # Minimum window width
+min_height = 600.0                 # Minimum window height
