@@ -24,7 +24,7 @@ pub struct CpuMonitor {
     #[cfg(feature = "rapl")]
     last_rapl_reading: Option<(u64, Instant)>,
 }
-
+/*
 impl CpuMonitor {
     pub fn new(stats: Arc<Mutex<CpuStats>>) -> Self {
         let mut sys = System::new_all();
@@ -35,7 +35,7 @@ impl CpuMonitor {
         #[cfg(feature = "rapl")]
         let mut last_rapl_reading = None;
 
-        #[cfg(feature = "rapl")]
+         #[cfg(feature = "rapl")]
         if power_sensors.is_empty() {
             if let Some(r) = Rapl::now(false) {
                 debug!("Initialized RAPL for CPU power monitoring");
@@ -145,3 +145,4 @@ fn read_power_file(path: &Path) -> Option<f32> {
     let microwatts: f32 = content.trim().parse().ok()?;
     Some(microwatts / 1_000_000.0)
 }
+*/
