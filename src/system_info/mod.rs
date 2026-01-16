@@ -11,6 +11,15 @@ pub use types::*;
 
 use sysinfo::System;
 
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct TemperatureReading {
+    pub id: String,
+    pub sensor_name: String,
+    pub temperature: f32,
+    pub critical: Option<f32>,
+    pub high: Option<f32>,
+}
+
 pub fn gather_system_info() -> SystemInfo {
     let mut sys = System::new_all();
     sys.refresh_all();

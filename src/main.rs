@@ -2,32 +2,52 @@
 
 mod audio;
 mod config;
+mod monitor;
 mod system_info;
 mod ui;
 
 use audio::AudioTesting;
+use clap::Parser;
 use config::{apply_full_theme, load_config, Config};
 use eframe::egui;
+use monitor::{FanMonitor, GpuMonitor, MonitorState, TemperatureMonitor};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 use system_info::{gather_system_info, SystemInfo};
-use ui::render_system_info;
+use ui::{render_monitor_tab, render_system_info};
+
+#[derive(Parser, Debug)]
+#[command(author, version, about, long_about = None)]
+struct Cli {
+    /// Launch directly into the monitor tab
+    #[arg(short, long)]
+    monitor: bool,
+}
+
+#[derive(PartialEq)]
+enum AppTab {
+    SystemInfo,
+    Monitor,
+}
 
 struct TricorderApp {
     system_info: Arc<Mutex<SystemInfo>>,
+    monitor_state: Arc<Mutex<MonitorState>>,
     is_loading: Arc<Mutex<bool>>,
     show_json: bool,
     audio_testing: Option<AudioTesting>,
     config: Config,
+    active_tab: AppTab,
 }
 
-impl Default for TricorderApp {
-    fn default() -> Self {
+impl TricorderApp {
+    fn new(config: Config, cli: Cli) -> Self {
         let system_info = Arc::new(Mutex::new(SystemInfo::default()));
         let is_loading = Arc::new(Mutex::new(true));
-        let config = load_config();
+        let monitor_state = Arc::new(Mutex::new(MonitorState::new(1000)));
 
-        // Start gathering system information in background thread
+        // Start gathering system information in a background thread
         let system_info_clone = Arc::clone(&system_info);
         let is_loading_clone = Arc::clone(&is_loading);
         thread::spawn(move || {
@@ -36,12 +56,42 @@ impl Default for TricorderApp {
             *is_loading_clone.lock().unwrap() = false;
         });
 
+        // Start monitoring thread
+        let monitor_state_clone = Arc::clone(&monitor_state);
+        thread::spawn(move || {
+            let mut temp_monitor = TemperatureMonitor::new(Arc::new(Mutex::new(Vec::new())));
+            let mut fan_monitor = FanMonitor::new(Arc::new(Mutex::new(Vec::new())));
+            let gpu_monitor = GpuMonitor::new(Arc::new(Mutex::new(Vec::new())));
+
+            loop {
+                temp_monitor.update();
+                fan_monitor.update();
+                gpu_monitor.update();
+
+                {
+                    let mut state = monitor_state_clone.lock().unwrap();
+                    state.temperatures = temp_monitor.get_readings();
+                    state.fans = fan_monitor.get_readings();
+                    state.gpus = gpu_monitor.gpus.lock().unwrap().clone();
+                    state.update_historical_data();
+                }
+
+                thread::sleep(Duration::from_millis(1000));
+            }
+        });
+
         Self {
             system_info,
+            monitor_state,
             is_loading,
             show_json: false,
             audio_testing: None,
             config,
+            active_tab: if cli.monitor {
+                AppTab::Monitor
+            } else {
+                AppTab::SystemInfo
+            },
         }
     }
 }
@@ -51,63 +101,82 @@ impl eframe::App for TricorderApp {
         // Apply theme
         apply_full_theme(ctx, &self.config);
 
-        // Request repaint while loading or testing audio
-        if *self.is_loading.lock().unwrap() || self.audio_testing.is_some() {
-            ctx.request_repaint();
-        }
+        // Request repaint for smooth animations
+        ctx.request_repaint();
 
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("🖖 Tricorder - System Diagnostic Tool");
             ui.add_space(self.config.spacing.section_spacing);
 
-            let is_loading = *self.is_loading.lock().unwrap();
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.active_tab, AppTab::SystemInfo, "System Info");
+                ui.selectable_value(&mut self.active_tab, AppTab::Monitor, "Monitor");
+            });
+            ui.separator();
 
-            if is_loading {
-                ui.spinner();
-                ui.label("Gathering system information...");
-            } else {
-                let info = self.system_info.lock().unwrap().clone();
-
-                ui.horizontal(|ui| {
-                    if ui.button("🔄 Refresh").clicked() {
-                        *self.is_loading.lock().unwrap() = true;
-                        let system_info_clone = Arc::clone(&self.system_info);
-                        let is_loading_clone = Arc::clone(&self.is_loading);
-                        thread::spawn(move || {
-                            let info = gather_system_info();
-                            *system_info_clone.lock().unwrap() = info;
-                            *is_loading_clone.lock().unwrap() = false;
-                        });
-                    }
-
-                    if ui.button("📋 Copy JSON").clicked() {
-                        if let Ok(json) = serde_json::to_string_pretty(&info) {
-                            ui.output_mut(|o| o.copied_text = json);
-                        }
-                    }
-
-                    ui.checkbox(&mut self.show_json, "Show JSON");
-                });
-
-                ui.add_space(self.config.spacing.section_spacing);
-
-                if self.show_json {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        if let Ok(json) = serde_json::to_string_pretty(&info) {
-                            ui.monospace(&json);
-                        }
-                    });
-                } else {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        render_system_info(ui, &info, &mut self.audio_testing, &self.config);
-                    });
+            match self.active_tab {
+                AppTab::SystemInfo => {
+                    self.render_system_info_tab(ui);
+                }
+                AppTab::Monitor => {
+                    let mut state = self.monitor_state.lock().unwrap().clone();
+                    render_monitor_tab(ui, &mut state);
                 }
             }
         });
     }
 }
 
+impl TricorderApp {
+    fn render_system_info_tab(&mut self, ui: &mut egui::Ui) {
+        let is_loading = *self.is_loading.lock().unwrap();
+
+        if is_loading {
+            ui.spinner();
+            ui.label("Gathering system information...");
+        } else {
+            let info = self.system_info.lock().unwrap().clone();
+
+            ui.horizontal(|ui| {
+                if ui.button("🔄 Refresh").clicked() {
+                    *self.is_loading.lock().unwrap() = true;
+                    let system_info_clone = Arc::clone(&self.system_info);
+                    let is_loading_clone = Arc::clone(&self.is_loading);
+                    thread::spawn(move || {
+                        let info = gather_system_info();
+                        *system_info_clone.lock().unwrap() = info;
+                        *is_loading_clone.lock().unwrap() = false;
+                    });
+                }
+
+                if ui.button("📋 Copy JSON").clicked() {
+                    if let Ok(json) = serde_json::to_string_pretty(&info) {
+                        ui.output_mut(|o| o.copied_text = json);
+                    }
+                }
+
+                ui.checkbox(&mut self.show_json, "Show JSON");
+            });
+
+            ui.add_space(self.config.spacing.section_spacing);
+
+            if self.show_json {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    if let Ok(json) = serde_json::to_string_pretty(&info) {
+                        ui.monospace(&json);
+                    }
+                });
+            } else {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    render_system_info(ui, &info, &mut self.audio_testing, &self.config);
+                });
+            }
+        }
+    }
+}
+
 fn main() -> Result<(), eframe::Error> {
+    let cli = Cli::parse();
     let config = load_config();
 
     let options = eframe::NativeOptions {
@@ -120,6 +189,6 @@ fn main() -> Result<(), eframe::Error> {
     eframe::run_native(
         "Tricorder System Diagnostic",
         options,
-        Box::new(|_cc| Ok(Box::<TricorderApp>::default())),
+        Box::new(move |_cc| Ok(Box::new(TricorderApp::new(config, cli)))),
     )
 }

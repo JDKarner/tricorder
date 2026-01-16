@@ -3,7 +3,11 @@ mod audio_output;
 mod firmware;
 mod hardware;
 mod memory;
+mod monitor;
 mod system;
+
+pub use monitor::render_monitor_tab;
+
 
 use crate::audio::AudioTesting;
 use crate::config::Config;
