@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use system_info::{gather_system_info, SystemInfo};
-use ui::{render_logs_tab, render_monitor_tab, render_system_info, LogsState};
+use ui::{render_logs_tab, render_monitor_tab, render_pixel_test_overlay, render_system_info, render_utilities_tab, LogsState, PixelTestState};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -35,12 +35,14 @@ enum AppTab {
     SystemInfo,
     Monitor,
     Logs,
+    Utilities,
 }
 
 struct TricorderApp {
     system_info: Arc<Mutex<SystemInfo>>,
     monitor_state: Arc<Mutex<MonitorState>>,
     logs_state: Arc<Mutex<LogsState>>,
+    pixel_test_state: PixelTestState,
     is_loading: Arc<Mutex<bool>>,
     show_json: bool,
     audio_testing: Option<AudioTesting>,
@@ -117,6 +119,7 @@ impl TricorderApp {
             system_info,
             monitor_state,
             logs_state,
+            pixel_test_state: PixelTestState::new(),
             is_loading,
             show_json: false,
             audio_testing: None,
@@ -134,6 +137,12 @@ impl eframe::App for TricorderApp {
         // Request repaint for smooth animations
         ctx.request_repaint();
 
+        // Render pixel test overlay if active (takes over the whole screen)
+        if self.pixel_test_state.active {
+            render_pixel_test_overlay(ctx, &mut self.pixel_test_state);
+            return;
+        }
+
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("🖖 Tricorder - System Diagnostic Tool");
             ui.add_space(self.config.spacing.section_spacing);
@@ -142,6 +151,7 @@ impl eframe::App for TricorderApp {
                 ui.selectable_value(&mut self.active_tab, AppTab::SystemInfo, "System Info");
                 ui.selectable_value(&mut self.active_tab, AppTab::Monitor, "Monitor");
                 ui.selectable_value(&mut self.active_tab, AppTab::Logs, "Logs");
+                ui.selectable_value(&mut self.active_tab, AppTab::Utilities, "Utilities");
             });
             ui.separator();
 
@@ -158,6 +168,9 @@ impl eframe::App for TricorderApp {
                     render_logs_tab(ui, &mut state);
                     // Write back any changes (like filter settings)
                     *self.logs_state.lock().unwrap() = state;
+                }
+                AppTab::Utilities => {
+                    render_utilities_tab(ui, &mut self.pixel_test_state);
                 }
             }
         });

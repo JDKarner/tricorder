@@ -6,9 +6,11 @@ mod logs;
 mod memory;
 mod monitor;
 mod system;
+mod utilities;
 
 pub use logs::{render_logs_tab, LogsState};
 pub use monitor::render_monitor_tab;
+pub use utilities::{render_pixel_test_overlay, render_utilities_tab, PixelTestState};
 
 
 use crate::audio::AudioTesting;
