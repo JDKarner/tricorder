@@ -9,9 +9,11 @@ use std::sync::{Arc, Mutex};
 /// Information about a single NVIDIA GPU
 #[derive(Debug, Clone)]
 pub struct GpuInfo {
+    #[allow(dead_code)]
     pub index: usize,
     pub name: String,
     pub memory_used_mb: u32,
+    #[allow(dead_code)]
     pub memory_total_mb: u32,
     pub temperature_c: f32,
     pub power_draw_w: f32,
@@ -19,6 +21,7 @@ pub struct GpuInfo {
 
 impl GpuInfo {
     /// Calculate memory usage percentage
+    #[allow(dead_code)]
     pub fn memory_usage_percent(&self) -> f32 {
         if self.memory_total_mb == 0 {
             0.0
@@ -61,6 +64,7 @@ impl GpuMonitor {
     }
 
     /// Check if NVIDIA GPUs are available
+    #[allow(dead_code)]
     pub fn is_available(&self) -> bool {
         self.nvidia_smi_available
     }
@@ -155,6 +159,7 @@ impl GpuMonitor {
     }
 
     /// Get the number of GPUs detected
+    #[allow(dead_code)]
     pub fn gpu_count(&self) -> usize {
         if let Ok(gpus) = self.gpus.lock() {
             gpus.len()

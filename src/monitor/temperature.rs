@@ -30,6 +30,7 @@ struct SensorInfo {
     /// Path to high temperature file (optional)
     high_path: Option<PathBuf>,
     /// Sensor type
+    #[allow(dead_code)]
     sensor_type: SensorType,
 }
 
@@ -247,6 +248,7 @@ impl TemperatureMonitor {
     }
 
     /// Get the hottest current temperature
+    #[allow(dead_code)]
     pub fn max_temperature(&self) -> Option<f32> {
         if let Ok(readings) = self.readings.lock() {
             readings
@@ -259,6 +261,7 @@ impl TemperatureMonitor {
     }
 
     /// Check if any sensor is at or above critical temperature
+    #[allow(dead_code)]
     pub fn any_critical(&self) -> bool {
         if let Ok(readings) = self.readings.lock() {
             readings
@@ -270,6 +273,7 @@ impl TemperatureMonitor {
     }
 
     /// Check if any sensor is at or above high temperature
+    #[allow(dead_code)]
     pub fn any_high(&self) -> bool {
         if let Ok(readings) = self.readings.lock() {
             readings
@@ -281,12 +285,14 @@ impl TemperatureMonitor {
     }
 
     /// Re-scan for sensors (useful if hardware changes)
+    #[allow(dead_code)]
     pub fn rescan(&mut self) {
         self.discover_sensors();
         self.update();
     }
 
     /// Get number of discovered sensors
+    #[allow(dead_code)]
     pub fn sensor_count(&self) -> usize {
         self.sensors.len()
     }

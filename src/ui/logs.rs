@@ -49,6 +49,7 @@ impl LogsState {
     }
 
     /// Add an error to the log
+    #[allow(dead_code)]
     pub fn add_error(&mut self, error: HardwareError) {
         // Keep max 1000 entries
         if self.errors.len() >= 1000 {
@@ -193,6 +194,7 @@ fn render_error_entry(ui: &mut Ui, error: &HardwareError) {
 }
 
 /// Render a compact error summary (for status bar or header)
+#[allow(dead_code)]
 pub fn render_summary(state: &LogsState, ui: &mut Ui) {
     let errors = state.filtered_errors();
 

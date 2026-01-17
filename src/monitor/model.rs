@@ -38,6 +38,7 @@ pub struct MonitorState {
     pub fans: Vec<Fan>,
     pub temperatures: Vec<TemperatureReading>,
     pub cpu: CpuStats,
+    #[allow(dead_code)]
     pub historical_gpu_util: BTreeMap<String, MinMaxAvg>,
     pub historical_gpu_mem: BTreeMap<String, MinMaxAvg>,
     pub historical_gpu_temp: BTreeMap<String, MinMaxAvg>,
@@ -47,6 +48,7 @@ pub struct MonitorState {
     pub historical_cpu_mem: MinMaxAvg,
     pub historical_cpu_power: MinMaxAvg,
     pub historical_cpu_clock: BTreeMap<String, MinMaxAvg>,
+    #[allow(dead_code)]
     pub update_interval: Duration,
 }
 

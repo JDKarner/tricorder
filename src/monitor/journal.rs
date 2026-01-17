@@ -152,11 +152,13 @@ impl JournalMonitor {
     }
 
     /// Set whether to filter for hardware-only errors
+    #[allow(dead_code)]
     pub fn set_hardware_only(&mut self, hardware_only: bool) {
         self.hardware_only = hardware_only;
     }
 
     /// Set minimum priority level
+    #[allow(dead_code)]
     pub fn set_min_priority(&mut self, priority: i32) {
         self.min_priority = priority.clamp(0, 7);
     }
@@ -322,6 +324,7 @@ impl JournalMonitor {
     }
 
     /// Run a one-shot query for recent hardware errors
+    #[allow(dead_code)]
     pub fn query_recent_errors(limit: usize) -> Vec<HardwareError> {
         let mut errors = Vec::new();
 
@@ -362,6 +365,7 @@ impl JournalMonitor {
     }
 
     /// Check if journalctl is available
+    #[allow(dead_code)]
     pub fn is_available() -> bool {
         Command::new("journalctl")
             .arg("--version")
@@ -371,6 +375,7 @@ impl JournalMonitor {
     }
 
     /// Get journal statistics
+    #[allow(dead_code)]
     pub fn get_stats(&self) -> JournalStats {
         let error_count = self
             .error_log
@@ -387,6 +392,7 @@ impl JournalMonitor {
 }
 
 /// Statistics about journal monitoring
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct JournalStats {
     pub entries_tracked: usize,
@@ -395,11 +401,13 @@ pub struct JournalStats {
 }
 
 /// Stream journal entries in real-time using journalctl --follow
+#[allow(dead_code)]
 pub struct JournalStream {
     reader: Option<BufReader<std::process::ChildStdout>>,
     child: Option<std::process::Child>,
 }
 
+#[allow(dead_code)]
 impl JournalStream {
     /// Start streaming journal entries
     pub fn start() -> anyhow::Result<Self> {

@@ -1,8 +1,12 @@
 //! UI for the Utilities tab.
 //!
-//! Contains various utility tools including a dead pixel test.
+//! Contains various utility tools including a dead pixel test and audio testing.
 
+use crate::audio::{start_audio_test, start_audio_output_test, AudioTestType, AudioTesting};
+use crate::config::{parse_color, Config};
+use crate::system_info::SystemInfo;
 use eframe::egui::{self, Color32, Key, Ui, ViewportCommand};
+use std::sync::Arc;
 
 /// Colors to cycle through in the pixel test
 const PIXEL_TEST_COLORS: &[Color32] = &[
@@ -61,16 +65,42 @@ impl PixelTestState {
 }
 
 /// Render the utilities tab
-pub fn render_utilities_tab(ui: &mut Ui, pixel_test: &mut PixelTestState) {
+pub fn render_utilities_tab(
+    ui: &mut Ui,
+    pixel_test: &mut PixelTestState,
+    info: &SystemInfo,
+    audio_testing: &mut Option<AudioTesting>,
+    config: &Config,
+) {
     ui.heading("Utilities");
     ui.separator();
-    ui.add_space(10.0);
 
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.add_space(10.0);
+
+        // Display Tools Section
+        render_display_tools(ui, pixel_test, config);
+
+        ui.add_space(config.spacing.section_spacing);
+
+        // Audio Input Devices Section
+        render_audio_input_devices(ui, info, audio_testing, config);
+
+        ui.add_space(config.spacing.section_spacing);
+
+        // Audio Output Devices Section
+        render_audio_output_devices(ui, info, audio_testing, config);
+    });
+}
+
+/// Render display tools section (pixel test)
+fn render_display_tools(ui: &mut Ui, pixel_test: &mut PixelTestState, config: &Config) {
     ui.group(|ui| {
         ui.set_min_width(400.0);
         ui.label(
             egui::RichText::new("Display Tools")
-                .size(16.0)
+                .size(config.font_sizes.subheading)
+                .color(parse_color(&config.theme.heading_color))
                 .strong(),
         );
         ui.add_space(5.0);
@@ -93,6 +123,157 @@ pub fn render_utilities_tab(ui: &mut Ui, pixel_test: &mut PixelTestState) {
                 .small()
                 .color(Color32::GRAY),
         );
+    });
+}
+
+/// Render audio input devices section
+fn render_audio_input_devices(
+    ui: &mut Ui,
+    info: &SystemInfo,
+    audio_testing: &mut Option<AudioTesting>,
+    config: &Config,
+) {
+    ui.group(|ui| {
+        ui.set_min_width(400.0);
+        ui.label(
+            egui::RichText::new("Audio Input Devices")
+                .size(config.font_sizes.subheading)
+                .color(parse_color(&config.theme.heading_color))
+                .strong(),
+        );
+
+        if info.audio_devices.is_empty() {
+            ui.label(
+                egui::RichText::new("No audio input devices detected").size(config.font_sizes.body),
+            );
+            ui.label(
+                egui::RichText::new(
+                    "Note: Install 'alsa-utils' package for audio device detection",
+                )
+                .size(config.font_sizes.small)
+                .color(Color32::GRAY),
+            );
+        } else {
+            for device in &info.audio_devices {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Card {}, Device {}: {}",
+                            device.card, device.device, device.name
+                        ))
+                        .size(config.font_sizes.body),
+                    );
+
+                    let is_testing = audio_testing
+                        .as_ref()
+                        .map(|t| {
+                            t.device.card == device.card
+                                && t.device.device == device.device
+                                && t.test_type == AudioTestType::Input
+                        })
+                        .unwrap_or(false);
+
+                    if is_testing {
+                        if let Some(ref testing) = audio_testing {
+                            let level = *testing.audio_level.lock().unwrap();
+                            let stop_signal = Arc::clone(&testing.stop_signal);
+
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label("🎤 Recording:");
+                                    if ui.button("⏹ Stop").clicked() {
+                                        *stop_signal.lock().unwrap() = true;
+                                        *audio_testing = None;
+                                    }
+                                });
+
+                                // Audio level meter
+                                ui.add(
+                                    egui::ProgressBar::new(level)
+                                        .text(format!("Level: {:.0}%", level * 100.0))
+                                        .fill(if level > 0.8 {
+                                            egui::Color32::from_rgb(255, 100, 100)
+                                        } else if level > 0.5 {
+                                            egui::Color32::from_rgb(100, 255, 100)
+                                        } else {
+                                            egui::Color32::from_rgb(100, 150, 255)
+                                        }),
+                                );
+                                ui.label(
+                                    egui::RichText::new("Speak into the microphone")
+                                        .size(config.font_sizes.small)
+                                        .color(Color32::GRAY),
+                                );
+                            });
+                        }
+                    } else {
+                        if ui.button("🎤 Test").clicked() {
+                            start_audio_test(device.clone(), audio_testing);
+                        }
+                    }
+                });
+            }
+        }
+    });
+}
+
+/// Render audio output devices section
+fn render_audio_output_devices(
+    ui: &mut Ui,
+    info: &SystemInfo,
+    audio_testing: &mut Option<AudioTesting>,
+    config: &Config,
+) {
+    ui.group(|ui| {
+        ui.set_min_width(400.0);
+        ui.label(
+            egui::RichText::new("Audio Output Devices")
+                .size(config.font_sizes.subheading)
+                .color(parse_color(&config.theme.heading_color))
+                .strong(),
+        );
+
+        if info.audio_output_devices.is_empty() {
+            ui.label(
+                egui::RichText::new("No audio output devices detected").size(config.font_sizes.body),
+            );
+        } else {
+            for device in &info.audio_output_devices {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!("🔊 {}", device.name))
+                            .size(config.font_sizes.body),
+                    );
+
+                    let is_playing = audio_testing
+                        .as_ref()
+                        .map(|t| {
+                            t.device.card == device.card
+                                && t.device.device == device.device
+                                && t.test_type == AudioTestType::Output
+                        })
+                        .unwrap_or(false);
+
+                    if is_playing {
+                        if ui.button("⏹ Stop").clicked() {
+                            if let Some(ref testing) = audio_testing {
+                                *testing.stop_signal.lock().unwrap() = true;
+                            }
+                            *audio_testing = None;
+                        }
+                        ui.label(
+                            egui::RichText::new("Playing Test Tone...")
+                                .italics()
+                                .color(egui::Color32::GREEN),
+                        );
+                    } else {
+                        if ui.button("▶ Play Test Sound").clicked() {
+                            start_audio_output_test(device.clone(), audio_testing);
+                        }
+                    }
+                });
+            }
+        }
     });
 }
 

@@ -14,7 +14,6 @@ pub enum AudioTestType {
 pub struct AudioTesting {
     pub device: AudioDevice,
     pub test_type: AudioTestType, // Added to distinguish tests
-    pub is_testing: bool,
     pub audio_level: Arc<Mutex<f32>>,
     pub stop_signal: Arc<Mutex<bool>>,
 }
@@ -29,7 +28,6 @@ pub fn start_audio_test(device: AudioDevice, audio_testing: &mut Option<AudioTes
     *audio_testing = Some(AudioTesting {
         device: device.clone(),
         test_type: AudioTestType::Input,
-        is_testing: true,
         audio_level,
         stop_signal,
     });
@@ -124,7 +122,6 @@ pub fn start_audio_output_test(device: AudioDevice, audio_testing: &mut Option<A
     *audio_testing = Some(AudioTesting {
         device: device.clone(),
         test_type: AudioTestType::Output,
-        is_testing: true,
         audio_level: Arc::new(Mutex::new(1.0)),
         stop_signal,
     });

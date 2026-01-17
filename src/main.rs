@@ -170,7 +170,14 @@ impl eframe::App for TricorderApp {
                     *self.logs_state.lock().unwrap() = state;
                 }
                 AppTab::Utilities => {
-                    render_utilities_tab(ui, &mut self.pixel_test_state);
+                    let info = self.system_info.lock().unwrap().clone();
+                    render_utilities_tab(
+                        ui,
+                        &mut self.pixel_test_state,
+                        &info,
+                        &mut self.audio_testing,
+                        &self.config,
+                    );
                 }
             }
         });
@@ -218,7 +225,7 @@ impl TricorderApp {
                 });
             } else {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    render_system_info(ui, &info, &mut self.audio_testing, &self.config);
+                    render_system_info(ui, &info, &self.config);
                 });
             }
         }
