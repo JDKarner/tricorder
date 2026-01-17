@@ -290,15 +290,14 @@ fn render_fan_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
         return;
     }
     for (i, fan) in state.fans.iter().enumerate() {
-        let label = fan
-            .label
-            .clone()
-            .unwrap_or_else(|| format!("FAN-{:02}", i + 1));
-        let stats = state.historical_fan_rpm.get(&label);
+        // Use fan.id as the unique key (matches model.rs)
+        // Display as "Fan 01", "Fan 02", etc.
+        let display_label = format!("Fan {:02}", i + 1);
+        let stats = state.historical_fan_rpm.get(&fan.id);
 
         body.row(30.0, |mut row| {
             row.col(|ui| {
-                ui.label(label);
+                ui.label(&display_label);
             });
             row.col(|ui| {
                 ui.label("RPM");

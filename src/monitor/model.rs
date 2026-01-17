@@ -95,9 +95,9 @@ impl MonitorState {
         // Fans
         for fan in &self.fans {
             if let Some(rpm) = fan.rpm {
-                let name = fan.label.clone().unwrap_or_else(|| fan.id.clone());
+                // Use fan.id as the unique key since label may be shared (e.g., chip name)
                 self.historical_fan_rpm
-                    .entry(name)
+                    .entry(fan.id.clone())
                     .and_modify(|e| e.update(rpm as f32))
                     .or_insert(MinMaxAvg::new(rpm as f32));
             }
