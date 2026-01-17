@@ -40,3 +40,10 @@ default_width = 1200.0             # Default window width
 default_height = 800.0             # Default window height
 min_width = 800.0                  # Minimum window width
 min_height = 600.0                 # Minimum window height
+
+[wifi]
+networks = [
+    { ssid = "System76", password = "7202269269" },
+    { ssid = "System76RMA", password = "AssemblyOnly" },
+]
+#{ ssid = "HiddenNetwork", password = "secret", hidden = true },

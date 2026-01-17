@@ -112,4 +112,17 @@ impl MonitorState {
                 .or_insert(MinMaxAvg::new(temp.temperature));
         }
     }
+
+    /// Reset all historical min/max/avg data
+    pub fn reset_historical(&mut self) {
+        self.historical_gpu_util.clear();
+        self.historical_gpu_mem.clear();
+        self.historical_gpu_temp.clear();
+        self.historical_gpu_power.clear();
+        self.historical_fan_rpm.clear();
+        self.historical_temp.clear();
+        self.historical_cpu_mem = MinMaxAvg::default();
+        self.historical_cpu_power = MinMaxAvg::default();
+        self.historical_cpu_clock.clear();
+    }
 }

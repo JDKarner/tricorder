@@ -4,11 +4,13 @@ mod logs;
 mod memory;
 mod monitor;
 mod system;
+mod sysinfo_table;
 mod utilities;
 
 pub use logs::{render_logs_tab, LogsState};
 pub use monitor::render_monitor_tab;
-pub use utilities::{render_pixel_test_overlay, render_utilities_tab, PixelTestState};
+pub use sysinfo_table::render_system_info_table;
+pub use utilities::{render_pixel_test_overlay, render_utilities_tab, FanTestState, PixelTestState, SpeedTestState, WifiState};
 
 use crate::config::Config;
 use crate::system_info::SystemInfo;

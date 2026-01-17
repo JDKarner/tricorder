@@ -1,11 +1,13 @@
 mod font;
 mod spacing;
 mod theme;
+mod wifi;
 mod window;
 
 pub use font::{apply_font_sizes, FontSizes};
 pub use spacing::{apply_spacing, Spacing};
 pub use theme::{apply_theme, parse_color, ThemeConfig};
+pub use wifi::WifiConfig;
 pub use window::WindowConfig;
 
 use serde::Deserialize;
@@ -22,6 +24,8 @@ pub struct Config {
     pub spacing: Spacing,
     #[serde(default)]
     pub window: WindowConfig,
+    #[serde(default)]
+    pub wifi: WifiConfig,
 }
 
 impl Default for Config {
@@ -31,6 +35,7 @@ impl Default for Config {
             font_sizes: FontSizes::default(),
             spacing: Spacing::default(),
             window: WindowConfig::default(),
+            wifi: WifiConfig::default(),
         }
     }
 }

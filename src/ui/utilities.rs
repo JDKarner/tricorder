@@ -1,12 +1,17 @@
 //! UI for the Utilities tab.
 //!
-//! Contains various utility tools including a dead pixel test and audio testing.
+//! Contains various utility tools including a dead pixel test, audio testing, WiFi connection,
+//! internet speed testing, and fan/thermal testing.
 
 use crate::audio::{start_audio_test, start_audio_output_test, AudioTestType, AudioTesting};
 use crate::config::{parse_color, Config};
 use crate::system_info::SystemInfo;
 use eframe::egui::{self, Color32, Key, Ui, ViewportCommand};
-use std::sync::Arc;
+use std::fs;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// Colors to cycle through in the pixel test
 const PIXEL_TEST_COLORS: &[Color32] = &[
@@ -64,10 +69,353 @@ impl PixelTestState {
     }
 }
 
+/// State for WiFi connection attempts
+#[derive(Debug, Clone, Default)]
+pub struct WifiState {
+    /// Status message from last connection attempt
+    pub status_message: Option<String>,
+    /// Whether the last attempt was successful
+    pub last_success: Option<bool>,
+}
+
+impl WifiState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+/// Represents a network interface
+#[derive(Debug, Clone)]
+pub struct NetworkInterface {
+    /// Interface name (e.g., "eth0", "wlan0")
+    pub name: String,
+    /// Interface type
+    pub interface_type: InterfaceType,
+    /// Whether the interface is up
+    pub is_up: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum InterfaceType {
+    Ethernet,
+    WiFi,
+    Other,
+}
+
+impl InterfaceType {
+    pub fn icon(&self) -> &'static str {
+        match self {
+            InterfaceType::Ethernet => "🔌",
+            InterfaceType::WiFi => "📶",
+            InterfaceType::Other => "🌐",
+        }
+    }
+}
+
+/// State for speed test
+#[derive(Debug, Clone)]
+pub struct SpeedTestState {
+    /// Available network interfaces
+    pub interfaces: Vec<NetworkInterface>,
+    /// Currently selected interface index
+    pub selected_interface: usize,
+    /// Whether a test is currently running
+    pub is_running: Arc<Mutex<bool>>,
+    /// Test progress (0.0 - 1.0)
+    pub progress: Arc<Mutex<f32>>,
+    /// Test result in Mbps
+    pub result_mbps: Arc<Mutex<Option<f64>>>,
+    /// Status message
+    pub status: Arc<Mutex<String>>,
+    /// Error message if any
+    pub error: Arc<Mutex<Option<String>>>,
+}
+
+impl Default for SpeedTestState {
+    fn default() -> Self {
+        Self {
+            interfaces: Vec::new(),
+            selected_interface: 0,
+            is_running: Arc::new(Mutex::new(false)),
+            progress: Arc::new(Mutex::new(0.0)),
+            result_mbps: Arc::new(Mutex::new(None)),
+            status: Arc::new(Mutex::new(String::from("Ready"))),
+            error: Arc::new(Mutex::new(None)),
+        }
+    }
+}
+
+impl SpeedTestState {
+    pub fn new() -> Self {
+        let mut state = Self::default();
+        state.refresh_interfaces();
+        state
+    }
+
+    /// Refresh the list of available network interfaces
+    pub fn refresh_interfaces(&mut self) {
+        self.interfaces = detect_network_interfaces();
+        if self.selected_interface >= self.interfaces.len() {
+            self.selected_interface = 0;
+        }
+    }
+
+    /// Get the currently selected interface
+    pub fn selected(&self) -> Option<&NetworkInterface> {
+        self.interfaces.get(self.selected_interface)
+    }
+}
+
+/// Detect available network interfaces
+fn detect_network_interfaces() -> Vec<NetworkInterface> {
+    let mut interfaces = Vec::new();
+    let net_path = "/sys/class/net";
+
+    if let Ok(entries) = fs::read_dir(net_path) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+
+            // Skip loopback
+            if name == "lo" {
+                continue;
+            }
+
+            // Check if interface is up
+            let operstate_path = format!("{}/{}/operstate", net_path, name);
+            let is_up = fs::read_to_string(&operstate_path)
+                .map(|s| s.trim() == "up")
+                .unwrap_or(false);
+
+            // Determine interface type
+            let interface_type = if name.starts_with("wl") || name.starts_with("wlan") {
+                InterfaceType::WiFi
+            } else if name.starts_with("en") || name.starts_with("eth") {
+                InterfaceType::Ethernet
+            } else {
+                InterfaceType::Other
+            };
+
+            interfaces.push(NetworkInterface {
+                name,
+                interface_type,
+                is_up,
+            });
+        }
+    }
+
+    // Sort: up interfaces first, then by type (Ethernet, WiFi, Other), then by name
+    interfaces.sort_by(|a, b| {
+        match (a.is_up, b.is_up) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => {
+                let type_order = |t: &InterfaceType| match t {
+                    InterfaceType::Ethernet => 0,
+                    InterfaceType::WiFi => 1,
+                    InterfaceType::Other => 2,
+                };
+                match type_order(&a.interface_type).cmp(&type_order(&b.interface_type)) {
+                    std::cmp::Ordering::Equal => a.name.cmp(&b.name),
+                    other => other,
+                }
+            }
+        }
+    });
+
+    interfaces
+}
+
+/// State for fan/thermal stress test
+#[derive(Default)]
+pub struct FanTestState {
+    /// Child processes running the stress test
+    processes: Arc<Mutex<Vec<Child>>>,
+    /// Whether the test is currently running
+    pub is_running: Arc<Mutex<bool>>,
+    /// Number of CPU threads being stressed
+    pub thread_count: Arc<Mutex<usize>>,
+}
+
+impl FanTestState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Start the fan/thermal stress test
+    pub fn start(&self) {
+        if *self.is_running.lock().unwrap() {
+            return;
+        }
+
+        // Get number of CPU threads
+        let nproc = Command::new("nproc")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<usize>().ok())
+            .unwrap_or(4);
+
+        *self.thread_count.lock().unwrap() = nproc;
+        *self.is_running.lock().unwrap() = true;
+
+        let processes = Arc::clone(&self.processes);
+        let is_running = Arc::clone(&self.is_running);
+
+        // Spawn stress processes in background
+        thread::spawn(move || {
+            let mut children = Vec::new();
+
+            for _ in 0..nproc {
+                // Spawn 'yes' piped to /dev/null - lightweight CPU stress
+                match Command::new("yes")
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
+                    Ok(child) => children.push(child),
+                    Err(_) => {}
+                }
+            }
+
+            *processes.lock().unwrap() = children;
+
+            // If no processes started, mark as not running
+            if processes.lock().unwrap().is_empty() {
+                *is_running.lock().unwrap() = false;
+            }
+        });
+    }
+
+    /// Stop the fan/thermal stress test
+    pub fn stop(&self) {
+        let mut processes = self.processes.lock().unwrap();
+        for child in processes.iter_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        processes.clear();
+        *self.is_running.lock().unwrap() = false;
+        *self.thread_count.lock().unwrap() = 0;
+    }
+}
+
+impl Clone for FanTestState {
+    fn clone(&self) -> Self {
+        Self {
+            processes: Arc::clone(&self.processes),
+            is_running: Arc::clone(&self.is_running),
+            thread_count: Arc::clone(&self.thread_count),
+        }
+    }
+}
+
+impl Drop for FanTestState {
+    fn drop(&mut self) {
+        // Only stop if this is the last reference
+        if Arc::strong_count(&self.processes) == 1 {
+            self.stop();
+        }
+    }
+}
+
+/// Run a speed test on the specified interface
+fn run_speed_test(interface: String, state: SpeedTestState) {
+    let is_running = Arc::clone(&state.is_running);
+    let progress = Arc::clone(&state.progress);
+    let result_mbps = Arc::clone(&state.result_mbps);
+    let status = Arc::clone(&state.status);
+    let error = Arc::clone(&state.error);
+
+    thread::spawn(move || {
+        *is_running.lock().unwrap() = true;
+        *progress.lock().unwrap() = 0.0;
+        *result_mbps.lock().unwrap() = None;
+        *error.lock().unwrap() = None;
+        *status.lock().unwrap() = format!("Testing on {}...", interface);
+
+        // Use a 10MB test file from a fast CDN
+        // We'll use Cloudflare's speed test endpoint
+        let test_urls = [
+            "https://speed.cloudflare.com/__down?bytes=10000000",
+            "http://speedtest.tele2.net/10MB.zip",
+            "http://proof.ovh.net/files/10Mb.dat",
+        ];
+
+        let mut success = false;
+        let mut final_speed: f64 = 0.0;
+
+        for (i, url) in test_urls.iter().enumerate() {
+            *status.lock().unwrap() = format!("Testing on {} (server {}/{})...", interface, i + 1, test_urls.len());
+            *progress.lock().unwrap() = (i as f32) / (test_urls.len() as f32) * 0.5;
+
+            // Run curl with interface binding
+            let start = Instant::now();
+            let output = Command::new("curl")
+                .args([
+                    "--interface", &interface,
+                    "-o", "/dev/null",
+                    "-s",
+                    "-w", "%{speed_download}",
+                    "--connect-timeout", "10",
+                    "--max-time", "30",
+                    url,
+                ])
+                .output();
+
+            match output {
+                Ok(output) if output.status.success() => {
+                    let speed_str = String::from_utf8_lossy(&output.stdout);
+                    if let Ok(bytes_per_sec) = speed_str.trim().parse::<f64>() {
+                        let mbps = (bytes_per_sec * 8.0) / 1_000_000.0;
+                        if mbps > 0.1 {
+                            final_speed = final_speed.max(mbps);
+                            success = true;
+                            *progress.lock().unwrap() = 0.5 + ((i as f32 + 1.0) / (test_urls.len() as f32) * 0.5);
+                        }
+                    }
+                    let elapsed = start.elapsed();
+                    if elapsed > Duration::from_secs(25) {
+                        // Good enough, don't try more servers
+                        break;
+                    }
+                }
+                Ok(output) => {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    if stderr.contains("No such device") || stderr.contains("bind") {
+                        *error.lock().unwrap() = Some(format!("Interface {} not available", interface));
+                        break;
+                    }
+                }
+                Err(e) => {
+                    if i == test_urls.len() - 1 && !success {
+                        *error.lock().unwrap() = Some(format!("Failed to run curl: {}", e));
+                    }
+                }
+            }
+        }
+
+        *progress.lock().unwrap() = 1.0;
+
+        if success {
+            *result_mbps.lock().unwrap() = Some(final_speed);
+            *status.lock().unwrap() = format!("Complete: {:.1} Mbps on {}", final_speed, interface);
+        } else if error.lock().unwrap().is_none() {
+            *error.lock().unwrap() = Some("All test servers failed. Check your connection.".to_string());
+            *status.lock().unwrap() = "Test failed".to_string();
+        } else {
+            *status.lock().unwrap() = "Test failed".to_string();
+        }
+
+        *is_running.lock().unwrap() = false;
+    });
+}
+
 /// Render the utilities tab
 pub fn render_utilities_tab(
     ui: &mut Ui,
     pixel_test: &mut PixelTestState,
+    wifi_state: &mut WifiState,
+    speed_test: &mut SpeedTestState,
+    fan_test: &mut FanTestState,
     info: &SystemInfo,
     audio_testing: &mut Option<AudioTesting>,
     config: &Config,
@@ -77,6 +425,22 @@ pub fn render_utilities_tab(
 
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.add_space(10.0);
+
+        // WiFi Connection Section
+        if !config.wifi.networks.is_empty() {
+            render_wifi_connection(ui, wifi_state, config);
+            ui.add_space(config.spacing.section_spacing);
+        }
+
+        // Speed Test Section
+        render_speed_test(ui, speed_test, config);
+
+        ui.add_space(config.spacing.section_spacing);
+
+        // Fan/Thermal Test Section
+        render_fan_test(ui, fan_test, config);
+
+        ui.add_space(config.spacing.section_spacing);
 
         // Display Tools Section
         render_display_tools(ui, pixel_test, config);
@@ -91,6 +455,303 @@ pub fn render_utilities_tab(
         // Audio Output Devices Section
         render_audio_output_devices(ui, info, audio_testing, config);
     });
+}
+
+/// Render fan/thermal stress test section
+fn render_fan_test(ui: &mut Ui, fan_test: &mut FanTestState, config: &Config) {
+    ui.group(|ui| {
+        ui.set_min_width(400.0);
+        ui.label(
+            egui::RichText::new("Fan / Thermal Test")
+                .size(config.font_sizes.subheading)
+                .color(parse_color(&config.theme.heading_color))
+                .strong(),
+        );
+        ui.add_space(5.0);
+
+        let is_running = *fan_test.is_running.lock().unwrap();
+        let thread_count = *fan_test.thread_count.lock().unwrap();
+
+        ui.horizontal(|ui| {
+            if is_running {
+                if ui.button("⏹ Stop Stress Test").clicked() {
+                    fan_test.stop();
+                }
+                ui.spinner();
+                ui.label(
+                    egui::RichText::new(format!("Stressing {} CPU threads...", thread_count))
+                        .color(parse_color(&config.theme.warning_color)),
+                );
+            } else {
+                if ui.button("▶ Start Stress Test").clicked() {
+                    fan_test.start();
+                }
+                ui.label("CPU stress test to ramp up fans");
+            }
+        });
+
+        if is_running {
+            ui.add_space(5.0);
+            ui.label(
+                egui::RichText::new("⚠ CPU under full load - monitor temperatures in the Monitor tab")
+                    .small()
+                    .color(parse_color(&config.theme.warning_color)),
+            );
+        }
+
+        ui.add_space(5.0);
+        ui.label(
+            egui::RichText::new("Generates CPU load to test fan response and thermal performance")
+                .small()
+                .color(Color32::GRAY),
+        );
+    });
+}
+
+/// Render speed test section
+fn render_speed_test(ui: &mut Ui, speed_test: &mut SpeedTestState, config: &Config) {
+    ui.group(|ui| {
+        ui.set_min_width(400.0);
+        ui.label(
+            egui::RichText::new("Internet Speed Test")
+                .size(config.font_sizes.subheading)
+                .color(parse_color(&config.theme.heading_color))
+                .strong(),
+        );
+        ui.add_space(5.0);
+
+        let is_running = *speed_test.is_running.lock().unwrap();
+
+        // Interface selection
+        ui.horizontal(|ui| {
+            ui.label("Interface:");
+
+            let selected_name = speed_test
+                .selected()
+                .map(|i| format!("{} {}", i.interface_type.icon(), i.name))
+                .unwrap_or_else(|| "None".to_string());
+
+            egui::ComboBox::from_id_source("speed_test_interface")
+                .selected_text(&selected_name)
+                .show_ui(ui, |ui| {
+                    for (idx, iface) in speed_test.interfaces.iter().enumerate() {
+                        let label = format!(
+                            "{} {} {}",
+                            iface.interface_type.icon(),
+                            iface.name,
+                            if iface.is_up { "(up)" } else { "(down)" }
+                        );
+                        let is_selected = speed_test.selected_interface == idx;
+                        if ui.selectable_label(is_selected, &label).clicked() {
+                            speed_test.selected_interface = idx;
+                        }
+                    }
+                });
+
+            if ui.button("🔄").on_hover_text("Refresh interfaces").clicked() {
+                speed_test.refresh_interfaces();
+            }
+        });
+
+        ui.add_space(5.0);
+
+        // Start button and progress
+        ui.horizontal(|ui| {
+            let can_start = !is_running && speed_test.selected().map(|i| i.is_up).unwrap_or(false);
+
+            if ui
+                .add_enabled(can_start, egui::Button::new("▶ Start Speed Test"))
+                .clicked()
+            {
+                if let Some(iface) = speed_test.selected() {
+                    run_speed_test(iface.name.clone(), speed_test.clone());
+                }
+            }
+
+            if is_running {
+                ui.spinner();
+            }
+        });
+
+        // Progress bar
+        if is_running {
+            let progress = *speed_test.progress.lock().unwrap();
+            ui.add(
+                egui::ProgressBar::new(progress)
+                    .text(format!("{:.0}%", progress * 100.0))
+                    .animate(true),
+            );
+        }
+
+        // Status/Result
+        let status = speed_test.status.lock().unwrap().clone();
+        let error = speed_test.error.lock().unwrap().clone();
+        let result = *speed_test.result_mbps.lock().unwrap();
+
+        if let Some(err) = error {
+            ui.label(
+                egui::RichText::new(format!("✗ {}", err))
+                    .color(parse_color(&config.theme.warning_color)),
+            );
+        } else if let Some(mbps) = result {
+            let color = if mbps >= 100.0 {
+                parse_color(&config.theme.success_color)
+            } else if mbps >= 25.0 {
+                Color32::from_rgb(255, 200, 0) // Yellow
+            } else {
+                parse_color(&config.theme.warning_color)
+            };
+
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Result:").strong());
+                ui.label(
+                    egui::RichText::new(format!("{:.1} Mbps", mbps))
+                        .color(color)
+                        .strong()
+                        .size(16.0),
+                );
+            });
+        } else if !status.is_empty() && status != "Ready" {
+            ui.label(&status);
+        }
+
+        // Help text
+        ui.add_space(5.0);
+        ui.label(
+            egui::RichText::new("Tests download speed on the selected network interface")
+                .small()
+                .color(Color32::GRAY),
+        );
+    });
+}
+
+/// Render WiFi connection section
+fn render_wifi_connection(ui: &mut Ui, wifi_state: &mut WifiState, config: &Config) {
+    ui.group(|ui| {
+        ui.set_min_width(400.0);
+        ui.label(
+            egui::RichText::new("WiFi Connection")
+                .size(config.font_sizes.subheading)
+                .color(parse_color(&config.theme.heading_color))
+                .strong(),
+        );
+        ui.add_space(5.0);
+
+        // Show status message if any
+        if let Some(message) = &wifi_state.status_message {
+            let color = if wifi_state.last_success == Some(true) {
+                parse_color(&config.theme.success_color)
+            } else if wifi_state.last_success == Some(false) {
+                parse_color(&config.theme.warning_color)
+            } else {
+                Color32::GRAY
+            };
+
+            ui.label(egui::RichText::new(message).color(color));
+            ui.add_space(5.0);
+        }
+
+        // List predefined networks with connect buttons
+        for network in &config.wifi.networks {
+            ui.horizontal(|ui| {
+                let button_text = format!("📶 Connect to \"{}\"", network.ssid);
+                if ui.button(button_text).clicked() {
+                    // Attempt to connect using nmcli
+                    let result = connect_to_wifi(&network.ssid, &network.password, network.hidden);
+                    match result {
+                        Ok(output) => {
+                            if output.contains("successfully activated") {
+                                wifi_state.status_message = Some(format!(
+                                    "✓ Successfully connected to \"{}\"",
+                                    network.ssid
+                                ));
+                                wifi_state.last_success = Some(true);
+                            } else {
+                                wifi_state.status_message = Some(format!(
+                                    "Connected to \"{}\": {}",
+                                    network.ssid,
+                                    output.lines().next().unwrap_or("OK")
+                                ));
+                                wifi_state.last_success = Some(true);
+                            }
+                        }
+                        Err(e) => {
+                            wifi_state.status_message = Some(format!(
+                                "✗ Failed to connect to \"{}\": {}",
+                                network.ssid, e
+                            ));
+                            wifi_state.last_success = Some(false);
+                        }
+                    }
+                }
+
+                if network.hidden {
+                    ui.label(
+                        egui::RichText::new("(hidden)")
+                            .small()
+                            .color(Color32::GRAY),
+                    );
+                }
+            });
+        }
+
+        ui.add_space(5.0);
+        ui.label(
+            egui::RichText::new("Networks are configured in config.toml under [wifi]")
+                .small()
+                .color(Color32::GRAY),
+        );
+    });
+}
+
+/// Connect to a WiFi network using nmcli
+fn connect_to_wifi(ssid: &str, password: &str, hidden: bool) -> Result<String, String> {
+    // First, check if we're already connected to this network
+    let status = Command::new("nmcli")
+        .args(["-t", "-f", "ACTIVE,SSID", "dev", "wifi"])
+        .output()
+        .map_err(|e| format!("Failed to run nmcli: {}", e))?;
+
+    let status_output = String::from_utf8_lossy(&status.stdout);
+    for line in status_output.lines() {
+        if line.starts_with("yes:") && line.ends_with(ssid) {
+            return Ok(format!("Already connected to \"{}\"", ssid));
+        }
+    }
+
+    // Try to connect
+    let mut args = vec!["dev", "wifi", "connect", ssid];
+
+    if !password.is_empty() {
+        args.push("password");
+        args.push(password);
+    }
+
+    if hidden {
+        args.push("hidden");
+        args.push("yes");
+    }
+
+    let output = Command::new("nmcli")
+        .args(&args)
+        .output()
+        .map_err(|e| format!("Failed to run nmcli: {}", e))?;
+
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        Err(format!(
+            "{}{}",
+            stdout.trim(),
+            if stderr.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", stderr.trim())
+            }
+        ))
+    }
 }
 
 /// Render display tools section (pixel test)

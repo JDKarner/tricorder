@@ -5,7 +5,14 @@ use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 
 pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
-    ui.label("Monitoring real-time system metrics.");
+    ui.horizontal(|ui| {
+        ui.label("Monitoring real-time system metrics.");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.small_button("🔄 Reset Min/Max/Avg").clicked() {
+                state.reset_historical();
+            }
+        });
+    });
     ui.add_space(10.0);
 
     // Get available height for the table to fill the remaining space

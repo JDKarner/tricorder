@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use system_info::{gather_system_info, SystemInfo};
-use ui::{render_logs_tab, render_monitor_tab, render_pixel_test_overlay, render_system_info, render_utilities_tab, LogsState, PixelTestState};
+use ui::{render_logs_tab, render_monitor_tab, render_pixel_test_overlay, render_system_info, render_system_info_table, render_utilities_tab, FanTestState, LogsState, PixelTestState, SpeedTestState, WifiState};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -43,8 +43,12 @@ struct TricorderApp {
     monitor_state: Arc<Mutex<MonitorState>>,
     logs_state: Arc<Mutex<LogsState>>,
     pixel_test_state: PixelTestState,
+    wifi_state: WifiState,
+    speed_test_state: SpeedTestState,
+    fan_test_state: FanTestState,
     is_loading: Arc<Mutex<bool>>,
     show_json: bool,
+    use_table_view: bool,
     audio_testing: Option<AudioTesting>,
     config: Config,
     active_tab: AppTab,
@@ -120,8 +124,12 @@ impl TricorderApp {
             monitor_state,
             logs_state,
             pixel_test_state: PixelTestState::new(),
+            wifi_state: WifiState::new(),
+            speed_test_state: SpeedTestState::new(),
+            fan_test_state: FanTestState::new(),
             is_loading,
             show_json: false,
+            use_table_view: true,
             audio_testing: None,
             config,
             active_tab,
@@ -162,6 +170,8 @@ impl eframe::App for TricorderApp {
                 AppTab::Monitor => {
                     let mut state = self.monitor_state.lock().unwrap().clone();
                     render_monitor_tab(ui, &mut state);
+                    // Write back any changes (like reset)
+                    *self.monitor_state.lock().unwrap() = state;
                 }
                 AppTab::Logs => {
                     let mut state = self.logs_state.lock().unwrap().clone();
@@ -174,6 +184,9 @@ impl eframe::App for TricorderApp {
                     render_utilities_tab(
                         ui,
                         &mut self.pixel_test_state,
+                        &mut self.wifi_state,
+                        &mut self.speed_test_state,
+                        &mut self.fan_test_state,
                         &info,
                         &mut self.audio_testing,
                         &self.config,
@@ -212,6 +225,14 @@ impl TricorderApp {
                     }
                 }
 
+                ui.separator();
+
+                // View toggle
+                ui.selectable_value(&mut self.use_table_view, true, "📊 Table");
+                ui.selectable_value(&mut self.use_table_view, false, "📝 Classic");
+
+                ui.separator();
+
                 ui.checkbox(&mut self.show_json, "Show JSON");
             });
 
@@ -223,6 +244,8 @@ impl TricorderApp {
                         ui.monospace(&json);
                     }
                 });
+            } else if self.use_table_view {
+                render_system_info_table(ui, &info, &self.config);
             } else {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     render_system_info(ui, &info, &self.config);
