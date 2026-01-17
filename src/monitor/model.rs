@@ -46,6 +46,7 @@ pub struct MonitorState {
     pub historical_temp: BTreeMap<String, MinMaxAvg>,
     pub historical_cpu_mem: MinMaxAvg,
     pub historical_cpu_power: MinMaxAvg,
+    pub historical_cpu_clock: BTreeMap<String, MinMaxAvg>,
     pub update_interval: Duration,
 }
 
@@ -62,6 +63,14 @@ impl MonitorState {
         self.historical_cpu_mem.update(self.cpu.memory_used_gb);
         if let Some(power) = self.cpu.power_usage_w {
             self.historical_cpu_power.update(power);
+        }
+
+        // Per-core clock speeds
+        for core in &self.cpu.cores {
+            self.historical_cpu_clock
+                .entry(core.name.clone())
+                .and_modify(|e| e.update(core.clock_speed_mhz))
+                .or_insert(MinMaxAvg::new(core.clock_speed_mhz));
         }
 
         // GPUs

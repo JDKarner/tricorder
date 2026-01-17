@@ -10,12 +10,13 @@ use audio::AudioTesting;
 use clap::Parser;
 use config::{apply_full_theme, load_config, Config};
 use eframe::egui;
-use monitor::{FanMonitor, GpuMonitor, MonitorState, TemperatureMonitor};
+use monitor::{CpuMonitor, CpuStats, FanMonitor, GpuMonitor, HardwareError, JournalMonitor, MonitorState, TemperatureMonitor};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use system_info::{gather_system_info, SystemInfo};
-use ui::{render_monitor_tab, render_system_info};
+use ui::{render_logs_tab, render_monitor_tab, render_system_info, LogsState};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -23,17 +24,23 @@ struct Cli {
     /// Launch directly into the monitor tab
     #[arg(short, long)]
     monitor: bool,
+
+    /// Launch directly into the logs tab
+    #[arg(short, long)]
+    logs: bool,
 }
 
 #[derive(PartialEq)]
 enum AppTab {
     SystemInfo,
     Monitor,
+    Logs,
 }
 
 struct TricorderApp {
     system_info: Arc<Mutex<SystemInfo>>,
     monitor_state: Arc<Mutex<MonitorState>>,
+    logs_state: Arc<Mutex<LogsState>>,
     is_loading: Arc<Mutex<bool>>,
     show_json: bool,
     audio_testing: Option<AudioTesting>,
@@ -46,6 +53,7 @@ impl TricorderApp {
         let system_info = Arc::new(Mutex::new(SystemInfo::default()));
         let is_loading = Arc::new(Mutex::new(true));
         let monitor_state = Arc::new(Mutex::new(MonitorState::new(1000)));
+        let logs_state = Arc::new(Mutex::new(LogsState::new()));
 
         // Start gathering system information in a background thread
         let system_info_clone = Arc::clone(&system_info);
@@ -58,40 +66,62 @@ impl TricorderApp {
 
         // Start monitoring thread
         let monitor_state_clone = Arc::clone(&monitor_state);
+        let logs_state_clone = Arc::clone(&logs_state);
         thread::spawn(move || {
             let mut temp_monitor = TemperatureMonitor::new(Arc::new(Mutex::new(Vec::new())));
             let mut fan_monitor = FanMonitor::new(Arc::new(Mutex::new(Vec::new())));
             let gpu_monitor = GpuMonitor::new(Arc::new(Mutex::new(Vec::new())));
+            let mut cpu_monitor = CpuMonitor::new(Arc::new(Mutex::new(CpuStats::default())));
+
+            // Create shared error log for journal monitor
+            let error_log: Arc<Mutex<VecDeque<HardwareError>>> = Arc::new(Mutex::new(VecDeque::new()));
+            let mut journal_monitor = JournalMonitor::new(Arc::clone(&error_log));
 
             loop {
                 temp_monitor.update();
                 fan_monitor.update();
                 gpu_monitor.update();
+                cpu_monitor.update();
+                journal_monitor.update();
 
                 {
                     let mut state = monitor_state_clone.lock().unwrap();
                     state.temperatures = temp_monitor.get_readings();
                     state.fans = fan_monitor.get_readings();
                     state.gpus = gpu_monitor.gpus.lock().unwrap().clone();
+                    state.cpu = cpu_monitor.get_stats();
                     state.update_historical_data();
+                }
+
+                // Update logs state with journal errors
+                {
+                    let mut logs = logs_state_clone.lock().unwrap();
+                    if let Ok(error_log) = error_log.lock() {
+                        logs.errors = error_log.iter().cloned().collect();
+                    }
                 }
 
                 thread::sleep(Duration::from_millis(1000));
             }
         });
 
+        let active_tab = if cli.logs {
+            AppTab::Logs
+        } else if cli.monitor {
+            AppTab::Monitor
+        } else {
+            AppTab::SystemInfo
+        };
+
         Self {
             system_info,
             monitor_state,
+            logs_state,
             is_loading,
             show_json: false,
             audio_testing: None,
             config,
-            active_tab: if cli.monitor {
-                AppTab::Monitor
-            } else {
-                AppTab::SystemInfo
-            },
+            active_tab,
         }
     }
 }
@@ -111,6 +141,7 @@ impl eframe::App for TricorderApp {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.active_tab, AppTab::SystemInfo, "System Info");
                 ui.selectable_value(&mut self.active_tab, AppTab::Monitor, "Monitor");
+                ui.selectable_value(&mut self.active_tab, AppTab::Logs, "Logs");
             });
             ui.separator();
 
@@ -121,6 +152,12 @@ impl eframe::App for TricorderApp {
                 AppTab::Monitor => {
                     let mut state = self.monitor_state.lock().unwrap().clone();
                     render_monitor_tab(ui, &mut state);
+                }
+                AppTab::Logs => {
+                    let mut state = self.logs_state.lock().unwrap().clone();
+                    render_logs_tab(ui, &mut state);
+                    // Write back any changes (like filter settings)
+                    *self.logs_state.lock().unwrap() = state;
                 }
             }
         });

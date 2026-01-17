@@ -15,6 +15,7 @@ pub use gpu::{GpuInfo, GpuMonitor};
 pub use iofan::Fan;
 pub use iofan::FanMonitor;
 pub use temperature::TemperatureMonitor;
-pub use cpu::{CpuMonitor, CpuStats};
+pub use cpu::{CpuCoreStats, CpuMonitor, CpuStats};
 pub use model::{MinMaxAvg, MonitorState};
 pub use error::{ErrorPriority, HardwareError};
+pub use journal::JournalMonitor;

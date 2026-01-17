@@ -2,10 +2,12 @@ mod audio;
 mod audio_output;
 mod firmware;
 mod hardware;
+mod logs;
 mod memory;
 mod monitor;
 mod system;
 
+pub use logs::{render_logs_tab, LogsState};
 pub use monitor::render_monitor_tab;
 
 

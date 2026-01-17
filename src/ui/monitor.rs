@@ -8,6 +8,9 @@ pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
     ui.label("Monitoring real-time system metrics.");
     ui.add_space(10.0);
 
+    // Get available height for the table to fill the remaining space
+    let available_height = ui.available_height();
+
     let table = TableBuilder::new(ui)
         .striped(true)
         .resizable(true)
@@ -17,7 +20,10 @@ pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
         .column(Column::auto())
         .column(Column::auto())
         .column(Column::auto())
-        .column(Column::auto());
+        .column(Column::auto())
+        .min_scrolled_height(0.0)
+        .max_scroll_height(available_height)
+        .sense(egui::Sense::click());
 
     table
         .header(20.0, |mut header| {
@@ -41,10 +47,10 @@ pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
             });
         })
         .body(|mut body| {
+            render_temperature_rows(&mut body, state);
             render_cpu_rows(&mut body, state);
             render_gpu_rows(&mut body, state);
             render_fan_rows(&mut body, state);
-            render_temperature_rows(&mut body, state);
         });
 }
 
@@ -58,46 +64,114 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
             ui.label("Memory");
         });
         row.col(|ui| {
-            ui.label(format!(
-                "{:.2} / {:.2} GB",
-                state.cpu.memory_used_gb, state.cpu.memory_total_gb
-            ));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(format!("{:.2} GB", state.cpu.memory_used_gb));
+            });
         });
         row.col(|ui| {
-            ui.label(format!("{:.2}", state.historical_cpu_mem.min));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(format!("{:.2}", state.historical_cpu_mem.min));
+            });
         });
         row.col(|ui| {
-            ui.label(format!("{:.2}", state.historical_cpu_mem.max));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(format!("{:.2}", state.historical_cpu_mem.max));
+            });
         });
         row.col(|ui| {
-            ui.label(format!("{:.2}", state.historical_cpu_mem.avg));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(format!("{:.2}", state.historical_cpu_mem.avg));
+            });
         });
     });
 
-    // Power
-    if state.cpu.power_usage_w.is_some() || state.historical_cpu_power.max > 0.0 {
-        body.row(30.0, |mut row| {
-            row.col(|ui| {
-                ui.label("CPU");
-            });
-            row.col(|ui| {
-                ui.label("Power");
-            });
-            row.col(|ui| {
+    // Power - always show row, with helpful message if unavailable
+    body.row(30.0, |mut row| {
+        row.col(|ui| {
+            ui.label("CPU");
+        });
+        row.col(|ui| {
+            ui.label("Power");
+        });
+        row.col(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(power) = state.cpu.power_usage_w {
                     ui.label(format!("{:.1}W", power));
                 } else {
-                    ui.label("N/A");
+                    ui.label("N/A (RAPL permission)");
                 }
             });
+        });
+        row.col(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if state.historical_cpu_power.max > 0.0 {
+                    ui.label(format!("{:.1}", state.historical_cpu_power.min));
+                } else {
+                    ui.label("-");
+                }
+            });
+        });
+        row.col(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if state.historical_cpu_power.max > 0.0 {
+                    ui.label(format!("{:.1}", state.historical_cpu_power.max));
+                } else {
+                    ui.label("-");
+                }
+            });
+        });
+        row.col(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if state.historical_cpu_power.max > 0.0 {
+                    ui.label(format!("{:.1}", state.historical_cpu_power.avg));
+                } else {
+                    ui.label("-");
+                }
+            });
+        });
+    });
+
+    // Per-core Clock Speeds
+    for core in &state.cpu.cores {
+        let stats = state.historical_cpu_clock.get(&core.name);
+        body.row(30.0, |mut row| {
             row.col(|ui| {
-                ui.label(format!("{:.1}", state.historical_cpu_power.min));
+                ui.label(&core.name);
             });
             row.col(|ui| {
-                ui.label(format!("{:.1}", state.historical_cpu_power.max));
+                ui.label("Clock");
             });
             row.col(|ui| {
-                ui.label(format!("{:.1}", state.historical_cpu_power.avg));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("{:.0} MHz", core.clock_speed_mhz));
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(stats) = stats {
+                        ui.label(format!("{:.0}", stats.min));
+                    } else {
+                        ui.label("-");
+                    }
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(stats) = stats {
+                        ui.label(format!("{:.0}", stats.max));
+                    } else {
+                        ui.label("-");
+                    }
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(stats) = stats {
+                        ui.label(format!("{:.0}", stats.avg));
+                    } else {
+                        ui.label("-");
+                    }
+                });
             });
         });
     }
@@ -117,17 +191,25 @@ fn render_gpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
                 ui.label("Memory");
             });
             row.col(|ui| {
-                ui.label(format!("{:.0} MB", gpu.memory_used_mb));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("{:.0} MB", gpu.memory_used_mb));
+                });
             });
             if let Some(stats) = state.historical_gpu_mem.get(&gpu.name) {
                 row.col(|ui| {
-                    ui.label(format!("{:.0}", stats.min));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.0}", stats.min));
+                    });
                 });
                 row.col(|ui| {
-                    ui.label(format!("{:.0}", stats.max));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.0}", stats.max));
+                    });
                 });
                 row.col(|ui| {
-                    ui.label(format!("{:.0}", stats.avg));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.0}", stats.avg));
+                    });
                 });
             }
         });
@@ -140,17 +222,25 @@ fn render_gpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
                 ui.label("Temperature");
             });
             row.col(|ui| {
-                ui.label(format!("{:.1}°C", gpu.temperature_c));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("{:.1}°C", gpu.temperature_c));
+                });
             });
             if let Some(stats) = state.historical_gpu_temp.get(&gpu.name) {
                 row.col(|ui| {
-                    ui.label(format!("{:.1}", stats.min));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.1}", stats.min));
+                    });
                 });
                 row.col(|ui| {
-                    ui.label(format!("{:.1}", stats.max));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.1}", stats.max));
+                    });
                 });
                 row.col(|ui| {
-                    ui.label(format!("{:.1}", stats.avg));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.1}", stats.avg));
+                    });
                 });
             }
         });
@@ -163,17 +253,25 @@ fn render_gpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
                 ui.label("Power");
             });
             row.col(|ui| {
-                ui.label(format!("{:.1}W", gpu.power_draw_w));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("{:.1}W", gpu.power_draw_w));
+                });
             });
             if let Some(stats) = state.historical_gpu_power.get(&gpu.name) {
                 row.col(|ui| {
-                    ui.label(format!("{:.1}", stats.min));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.1}", stats.min));
+                    });
                 });
                 row.col(|ui| {
-                    ui.label(format!("{:.1}", stats.max));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.1}", stats.max));
+                    });
                 });
                 row.col(|ui| {
-                    ui.label(format!("{:.1}", stats.avg));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.1}", stats.avg));
+                    });
                 });
             }
         });
@@ -199,32 +297,40 @@ fn render_fan_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
                 ui.label("RPM");
             });
             row.col(|ui| {
-                if let Some(rpm) = fan.rpm {
-                    ui.label(rpm.to_string());
-                } else {
-                    ui.label("N/A");
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(rpm) = fan.rpm {
+                        ui.label(rpm.to_string());
+                    } else {
+                        ui.label("N/A");
+                    }
+                });
             });
             row.col(|ui| {
-                if let Some(stats) = stats {
-                    ui.label(format!("{:.0}", stats.min));
-                } else {
-                    ui.label("N/A");
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(stats) = stats {
+                        ui.label(format!("{:.0}", stats.min));
+                    } else {
+                        ui.label("N/A");
+                    }
+                });
             });
             row.col(|ui| {
-                if let Some(stats) = stats {
-                    ui.label(format!("{:.0}", stats.max));
-                } else {
-                    ui.label("N/A");
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(stats) = stats {
+                        ui.label(format!("{:.0}", stats.max));
+                    } else {
+                        ui.label("N/A");
+                    }
+                });
             });
             row.col(|ui| {
-                if let Some(stats) = stats {
-                    ui.label(format!("{:.0}", stats.avg));
-                } else {
-                    ui.label("N/A");
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(stats) = stats {
+                        ui.label(format!("{:.0}", stats.avg));
+                    } else {
+                        ui.label("N/A");
+                    }
+                });
             });
         });
     }
@@ -244,29 +350,37 @@ fn render_temperature_rows(body: &mut egui_extras::TableBody, state: &MonitorSta
                 ui.label("Temperature");
             });
             row.col(|ui| {
-                let color = temp_color(temp.temperature, temp.high, temp.critical);
-                ui.colored_label(color, format_temp(temp.temperature));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let color = temp_color(temp.temperature, temp.high, temp.critical);
+                    ui.colored_label(color, format_temp(temp.temperature));
+                });
             });
             row.col(|ui| {
-                if let Some(stats) = stats {
-                    ui.label(format!("{:.1}°C", stats.min));
-                } else {
-                    ui.label("N/A");
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(stats) = stats {
+                        ui.label(format!("{:.1}°C", stats.min));
+                    } else {
+                        ui.label("N/A");
+                    }
+                });
             });
             row.col(|ui| {
-                if let Some(stats) = stats {
-                    ui.label(format!("{:.1}°C", stats.max));
-                } else {
-                    ui.label("N/A");
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(stats) = stats {
+                        ui.label(format!("{:.1}°C", stats.max));
+                    } else {
+                        ui.label("N/A");
+                    }
+                });
             });
             row.col(|ui| {
-                if let Some(stats) = stats {
-                    ui.label(format!("{:.1}°C", stats.avg));
-                } else {
-                    ui.label("N/A");
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(stats) = stats {
+                        ui.label(format!("{:.1}°C", stats.avg));
+                    } else {
+                        ui.label("N/A");
+                    }
+                });
             });
         });
     }
