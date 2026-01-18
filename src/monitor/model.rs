@@ -1,6 +1,6 @@
 //! Data models for the monitoring tab.
 
-use crate::monitor::{Fan, GpuInfo, CpuStats};
+use crate::monitor::{Fan, GpuInfo, CpuStats, PcieDeviceInfo};
 use crate::system_info::TemperatureReading;
 use chrono::{DateTime, Local};
 use std::collections::{BTreeMap, HashSet};
@@ -97,6 +97,7 @@ pub struct MonitorState {
     pub fans: Vec<Fan>,
     pub temperatures: Vec<TemperatureReading>,
     pub cpu: CpuStats,
+    pub pcie_devices: Vec<PcieDeviceInfo>,
     #[allow(dead_code)]
     pub historical_gpu_util: BTreeMap<String, MinMaxAvg>,
     pub historical_gpu_mem: BTreeMap<String, MinMaxAvg>,

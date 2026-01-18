@@ -1,6 +1,6 @@
 //! UI for the monitor tab.
 
-use crate::monitor::{MonitorState, PollingRate};
+use crate::monitor::{MonitorState, PcieDeviceInfo, PollingRate};
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 
@@ -65,6 +65,12 @@ pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
     });
 
     ui.add_space(5.0);
+
+    // PCIe Link Status Section
+    if !state.pcie_devices.is_empty() {
+        render_pcie_status(ui, &state.pcie_devices);
+        ui.add_space(5.0);
+    }
 
     // Build all row keys upfront for shift-select functionality
     let all_row_keys = state.build_row_keys();
@@ -641,4 +647,90 @@ pub fn temp_color(temp: f32, high: Option<f32>, critical: Option<f32>) -> egui::
 /// Format temperature for display
 pub fn format_temp(temp: f32) -> String {
     format!("{:.1}°C", temp)
+}
+
+/// Render PCIe device link status section
+fn render_pcie_status(ui: &mut egui::Ui, devices: &[PcieDeviceInfo]) {
+    let has_warnings = devices.iter().any(|d| d.is_width_degraded() || d.is_speed_degraded());
+
+    // Collapsible section
+    let header = if has_warnings {
+        egui::RichText::new("⚠ PCIe Link Status").color(egui::Color32::from_rgb(255, 165, 0))
+    } else {
+        egui::RichText::new("✓ PCIe Link Status").color(egui::Color32::from_rgb(0, 200, 0))
+    };
+
+    egui::CollapsingHeader::new(header)
+        .default_open(has_warnings)
+        .show(ui, |ui| {
+            egui::Grid::new("pcie_grid")
+                .num_columns(5)
+                .spacing([20.0, 4.0])
+                .striped(true)
+                .show(ui, |ui| {
+                    // Header row
+                    ui.strong("Device");
+                    ui.strong("Type");
+                    ui.strong("Link Width");
+                    ui.strong("Link Speed");
+                    ui.strong("Status");
+                    ui.end_row();
+
+                    for device in devices {
+                        // Device label
+                        ui.label(&device.label);
+
+                        // Device class
+                        ui.label(&device.device_class);
+
+                        // Link width (current/max)
+                        let width_text = match (device.current_link_width, device.max_link_width) {
+                            (Some(c), Some(m)) => format!("x{} / x{}", c, m),
+                            (Some(c), None) => format!("x{}", c),
+                            _ => "N/A".to_string(),
+                        };
+                        let width_color = if device.is_width_degraded() {
+                            egui::Color32::from_rgb(255, 165, 0) // Orange warning
+                        } else {
+                            ui.visuals().text_color()
+                        };
+                        ui.label(egui::RichText::new(&width_text).color(width_color));
+
+                        // Link speed (current/max)
+                        let speed_text = match (&device.current_link_speed, &device.max_link_speed) {
+                            (Some(c), Some(m)) => format!("{} / {}", c, m),
+                            (Some(c), None) => c.clone(),
+                            _ => "N/A".to_string(),
+                        };
+                        let speed_color = if device.is_speed_degraded() {
+                            egui::Color32::from_rgb(255, 165, 0) // Orange warning
+                        } else {
+                            ui.visuals().text_color()
+                        };
+                        ui.label(egui::RichText::new(&speed_text).color(speed_color));
+
+                        // Status indicator
+                        if device.is_width_degraded() || device.is_speed_degraded() {
+                            let mut warnings = Vec::new();
+                            if device.is_width_degraded() {
+                                warnings.push("width degraded");
+                            }
+                            if device.is_speed_degraded() {
+                                warnings.push("speed degraded");
+                            }
+                            ui.label(
+                                egui::RichText::new(format!("⚠ {}", warnings.join(", ")))
+                                    .color(egui::Color32::from_rgb(255, 165, 0)),
+                            );
+                        } else {
+                            ui.label(
+                                egui::RichText::new("✓ OK")
+                                    .color(egui::Color32::from_rgb(0, 200, 0)),
+                            );
+                        }
+
+                        ui.end_row();
+                    }
+                });
+        });
 }

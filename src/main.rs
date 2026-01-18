@@ -10,7 +10,7 @@ use audio::AudioTesting;
 use clap::Parser;
 use config::{apply_full_theme, load_config, Config};
 use eframe::egui;
-use monitor::{CpuMonitor, CpuStats, FanMonitor, GpuMonitor, HardwareError, JournalMonitor, MonitorState, TemperatureMonitor};
+use monitor::{CpuMonitor, CpuStats, FanMonitor, GpuMonitor, HardwareError, JournalMonitor, MonitorState, PcieMonitor, TemperatureMonitor};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -78,6 +78,7 @@ impl TricorderApp {
             let mut fan_monitor = FanMonitor::new(Arc::new(Mutex::new(Vec::new())));
             let gpu_monitor = GpuMonitor::new(Arc::new(Mutex::new(Vec::new())));
             let mut cpu_monitor = CpuMonitor::new(Arc::new(Mutex::new(CpuStats::default())));
+            let pcie_monitor = PcieMonitor::new();
 
             // Create shared error log for journal monitor
             let error_log: Arc<Mutex<VecDeque<HardwareError>>> = Arc::new(Mutex::new(VecDeque::new()));
@@ -98,6 +99,7 @@ impl TricorderApp {
                     state.fans = fan_monitor.get_readings();
                     state.gpus = gpu_monitor.gpus.lock().unwrap().clone();
                     state.cpu = cpu_monitor.get_stats();
+                    state.pcie_devices = pcie_monitor.get_devices();
                     state.update_historical_data();
                     sleep_duration = state.polling_rate.as_duration();
                 }
