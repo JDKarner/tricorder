@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use system_info::{gather_system_info, SystemInfo};
-use ui::{render_logs_tab, render_monitor_tab, render_pixel_test_overlay, render_system_info, render_system_info_table, render_utilities_tab, FanTestState, LogsState, PixelTestState, SpeedTestState, WifiState};
+use ui::{render_logs_tab, render_monitor_tab, render_pixel_test_overlay, render_system_info, render_system_info_table, render_utilities_tab, FanTestState, LogsState, PixelTestState, SmartLogState, SpeedTestState, WifiState};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -45,6 +45,7 @@ struct TricorderApp {
     wifi_state: WifiState,
     speed_test_state: SpeedTestState,
     fan_test_state: FanTestState,
+    smart_log_state: SmartLogState,
     is_loading: Arc<Mutex<bool>>,
     show_json: bool,
     use_table_view: bool,
@@ -129,6 +130,7 @@ impl TricorderApp {
             wifi_state: WifiState::new(),
             speed_test_state: SpeedTestState::new(),
             fan_test_state: FanTestState::new(),
+            smart_log_state: SmartLogState::new(),
             is_loading,
             show_json: false,
             use_table_view: true,
@@ -189,6 +191,7 @@ impl eframe::App for TricorderApp {
                         &mut self.wifi_state,
                         &mut self.speed_test_state,
                         &mut self.fan_test_state,
+                        &mut self.smart_log_state,
                         &info,
                         &mut self.audio_testing,
                         &self.config,

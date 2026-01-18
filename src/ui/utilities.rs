@@ -225,6 +225,125 @@ fn detect_network_interfaces() -> Vec<NetworkInterface> {
     interfaces
 }
 
+/// State for SMART logging
+#[derive(Default)]
+pub struct SmartLogState {
+    /// Whether a SMART log operation is in progress
+    pub is_running: Arc<Mutex<bool>>,
+    /// Status message to display
+    pub status_message: Arc<Mutex<String>>,
+    /// Last operation result (device name -> success/error message)
+    pub results: Arc<Mutex<Vec<(String, Result<String, String>)>>>,
+    /// Selected output directory
+    pub output_dir: Arc<Mutex<Option<std::path::PathBuf>>>,
+}
+
+impl SmartLogState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Run smartctl on all available drives and save the output
+    pub fn run_smart_log(&self, devices: Vec<String>, output_dir: std::path::PathBuf) {
+        if *self.is_running.lock().unwrap() {
+            return;
+        }
+
+        *self.is_running.lock().unwrap() = true;
+        *self.status_message.lock().unwrap() = "Running SMART diagnostics...".to_string();
+        self.results.lock().unwrap().clear();
+        *self.output_dir.lock().unwrap() = Some(output_dir.clone());
+
+        let is_running = Arc::clone(&self.is_running);
+        let status_message = Arc::clone(&self.status_message);
+        let results = Arc::clone(&self.results);
+
+        thread::spawn(move || {
+            let mut log_results = Vec::new();
+
+            for device in &devices {
+                // Extract just the device name (e.g., "nvme0n1" or "sda"), stripping /dev/ if present
+                let device_name = device.trim().trim_start_matches("/dev/");
+                let device_path = format!("/dev/{}", device_name);
+
+                // Create the output filename in the selected directory
+                let output_filename = output_dir.join(format!("{}.smartlog", device_name));
+
+                *status_message.lock().unwrap() = format!("Running SMART on {}...", device_name);
+
+                // Run smartctl with sudo to access drive
+                let output = Command::new("sudo")
+                    .args(["smartctl", "--all", &device_path])
+                    .output();
+
+                match output {
+                    Ok(output) => {
+                        let stdout = String::from_utf8_lossy(&output.stdout);
+                        let stderr = String::from_utf8_lossy(&output.stderr);
+
+                        // Combine stdout and stderr for the log
+                        let mut content = stdout.to_string();
+                        if !stderr.is_empty() {
+                            content.push_str("\n--- STDERR ---\n");
+                            content.push_str(&stderr);
+                        }
+
+                        // Write file using tee command (works with root permissions)
+                        let tee_result = Command::new("tee")
+                            .arg(&output_filename)
+                            .stdin(std::process::Stdio::piped())
+                            .stdout(std::process::Stdio::null())
+                            .spawn()
+                            .and_then(|mut child| {
+                                use std::io::Write;
+                                if let Some(ref mut stdin) = child.stdin {
+                                    stdin.write_all(content.as_bytes())?;
+                                }
+                                child.wait()
+                            });
+
+                        match tee_result {
+                            Ok(_) => {
+                                log_results.push((
+                                    device_name.to_string(),
+                                    Ok(format!("Saved to {}", output_filename.display())),
+                                ));
+                            }
+                            Err(e) => {
+                                log_results.push((
+                                    device_name.to_string(),
+                                    Err(format!("Failed to write file: {}", e)),
+                                ));
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        log_results.push((
+                            device_name.to_string(),
+                            Err(format!("Failed to run smartctl: {}", e)),
+                        ));
+                    }
+                }
+            }
+
+            *results.lock().unwrap() = log_results;
+            *status_message.lock().unwrap() = "SMART logging complete".to_string();
+            *is_running.lock().unwrap() = false;
+        });
+    }
+}
+
+impl Clone for SmartLogState {
+    fn clone(&self) -> Self {
+        Self {
+            is_running: Arc::clone(&self.is_running),
+            status_message: Arc::clone(&self.status_message),
+            results: Arc::clone(&self.results),
+            output_dir: Arc::clone(&self.output_dir),
+        }
+    }
+}
+
 /// State for fan/thermal stress test
 #[derive(Default)]
 pub struct FanTestState {
@@ -416,6 +535,7 @@ pub fn render_utilities_tab(
     wifi_state: &mut WifiState,
     speed_test: &mut SpeedTestState,
     fan_test: &mut FanTestState,
+    smart_log: &mut SmartLogState,
     info: &SystemInfo,
     audio_testing: &mut Option<AudioTesting>,
     config: &Config,
@@ -454,7 +574,87 @@ pub fn render_utilities_tab(
 
         // Audio Output Devices Section
         render_audio_output_devices(ui, info, audio_testing, config);
+
+        ui.add_space(config.spacing.section_spacing);
+
+        // SMART Logging Section
+        render_smart_logging(ui, smart_log, info, config);
     });
+}
+
+/// Render SMART logging section
+fn render_smart_logging(
+    ui: &mut Ui,
+    smart_log: &mut SmartLogState,
+    info: &SystemInfo,
+    _config: &Config,
+) {
+    ui.heading("💾 SMART Logging");
+    ui.separator();
+
+    if info.storage_devices.is_empty() {
+        ui.label("No storage devices detected.");
+        return;
+    }
+
+    ui.label("Run SMART diagnostics on storage devices and save to .smartlog files.");
+    ui.add_space(5.0);
+
+    // Show available devices
+    ui.label("Available devices:");
+    for device in &info.storage_devices {
+        ui.horizontal(|ui| {
+            ui.label(format!("  • {} - {} ({})", device.name, device.model, device.size));
+        });
+    }
+
+    ui.add_space(10.0);
+
+    let is_running = *smart_log.is_running.lock().unwrap();
+
+    if is_running {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            let status = smart_log.status_message.lock().unwrap().clone();
+            ui.label(status);
+        });
+    } else {
+        if ui.button("▶ Run SMART Logging").clicked() {
+            // Open directory picker
+            if let Some(dir) = rfd::FileDialog::new()
+                .set_title("Select directory to save SMART logs")
+                .pick_folder()
+            {
+                let device_names: Vec<String> = info
+                    .storage_devices
+                    .iter()
+                    .map(|d| d.name.clone())
+                    .collect();
+                smart_log.run_smart_log(device_names, dir);
+            }
+        }
+    }
+
+    // Show results
+    let results = smart_log.results.lock().unwrap();
+    if !results.is_empty() {
+        ui.add_space(10.0);
+        ui.label("Results:");
+        for (device, result) in results.iter() {
+            ui.horizontal(|ui| {
+                match result {
+                    Ok(msg) => {
+                        ui.label(egui::RichText::new("✓").color(Color32::GREEN));
+                        ui.label(format!("{}: {}", device, msg));
+                    }
+                    Err(msg) => {
+                        ui.label(egui::RichText::new("✗").color(Color32::RED));
+                        ui.label(format!("{}: {}", device, msg));
+                    }
+                }
+            });
+        }
+    }
 }
 
 /// Render fan/thermal stress test section
