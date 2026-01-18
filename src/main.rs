@@ -14,7 +14,6 @@ use monitor::{CpuMonitor, CpuStats, FanMonitor, GpuMonitor, HardwareError, Journ
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
 use system_info::{gather_system_info, SystemInfo};
 use ui::{render_logs_tab, render_monitor_tab, render_pixel_test_overlay, render_system_info, render_system_info_table, render_utilities_tab, FanTestState, LogsState, PixelTestState, SpeedTestState, WifiState};
 
@@ -90,6 +89,8 @@ impl TricorderApp {
                 cpu_monitor.update();
                 journal_monitor.update();
 
+                // Get the current polling rate before updating state
+                let sleep_duration;
                 {
                     let mut state = monitor_state_clone.lock().unwrap();
                     state.temperatures = temp_monitor.get_readings();
@@ -97,6 +98,7 @@ impl TricorderApp {
                     state.gpus = gpu_monitor.gpus.lock().unwrap().clone();
                     state.cpu = cpu_monitor.get_stats();
                     state.update_historical_data();
+                    sleep_duration = state.polling_rate.as_duration();
                 }
 
                 // Update logs state with journal errors
@@ -107,7 +109,7 @@ impl TricorderApp {
                     }
                 }
 
-                thread::sleep(Duration::from_millis(1000));
+                thread::sleep(sleep_duration);
             }
         });
 

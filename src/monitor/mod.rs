@@ -16,6 +16,6 @@ pub use iofan::Fan;
 pub use iofan::FanMonitor;
 pub use temperature::TemperatureMonitor;
 pub use cpu::{CpuMonitor, CpuStats};
-pub use model::MonitorState;
+pub use model::{MonitorState, PollingRate};
 pub use error::{ErrorPriority, HardwareError};
 pub use journal::JournalMonitor;

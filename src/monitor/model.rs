@@ -2,8 +2,38 @@
 
 use crate::monitor::{Fan, GpuInfo, CpuStats};
 use crate::system_info::TemperatureReading;
-use std::collections::BTreeMap;
+use chrono::{DateTime, Local};
+use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
+
+/// Polling rate for sensor data
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PollingRate {
+    /// Fast polling at 100ms (0.1 seconds)
+    Fast,
+    /// Regular polling at 1000ms (1 second)
+    #[default]
+    Regular,
+}
+
+impl PollingRate {
+    /// Get the duration for this polling rate
+    pub fn as_duration(&self) -> Duration {
+        match self {
+            PollingRate::Fast => Duration::from_millis(100),
+            PollingRate::Regular => Duration::from_millis(1000),
+        }
+    }
+
+    /// Get the interval in milliseconds
+    #[allow(dead_code)]
+    pub fn as_millis(&self) -> u64 {
+        match self {
+            PollingRate::Fast => 100,
+            PollingRate::Regular => 1000,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct MinMaxAvg {
@@ -31,6 +61,35 @@ impl MinMaxAvg {
     }
 }
 
+/// A single log entry containing timestamp and metric values
+#[derive(Debug, Clone)]
+pub struct LogEntry {
+    /// Timestamp in ISO 8601 format
+    pub timestamp: DateTime<Local>,
+    /// Map of metric key to value
+    pub values: BTreeMap<String, f32>,
+}
+
+impl LogEntry {
+    pub fn new() -> Self {
+        Self {
+            timestamp: Local::now(),
+            values: BTreeMap::new(),
+        }
+    }
+
+    /// Format timestamp as ISO 8601
+    pub fn timestamp_iso8601(&self) -> String {
+        self.timestamp.format("%Y-%m-%dT%H:%M:%S%:z").to_string()
+    }
+}
+
+impl Default for LogEntry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Holds all the state for the monitoring tab.
 #[derive(Debug, Clone, Default)]
 pub struct MonitorState {
@@ -50,6 +109,19 @@ pub struct MonitorState {
     pub historical_cpu_clock: BTreeMap<String, MinMaxAvg>,
     #[allow(dead_code)]
     pub update_interval: Duration,
+
+    /// Current polling rate setting
+    pub polling_rate: PollingRate,
+
+    // Logging state
+    /// Whether temperature logging is currently active
+    pub logging_active: bool,
+    /// Set of row keys that are selected for logging
+    pub logged_rows: HashSet<String>,
+    /// Collected log entries
+    pub log_entries: Vec<LogEntry>,
+    /// Index of the last clicked row for shift-select functionality
+    pub last_clicked_row_index: Option<usize>,
 }
 
 impl MonitorState {
@@ -111,6 +183,218 @@ impl MonitorState {
                 .and_modify(|e| e.update(temp.temperature))
                 .or_insert(MinMaxAvg::new(temp.temperature));
         }
+
+        // If logging is active, record a log entry
+        if self.logging_active && !self.logged_rows.is_empty() {
+            self.record_log_entry();
+        }
+    }
+
+    /// Record a log entry with current values for selected rows
+    fn record_log_entry(&mut self) {
+        let mut entry = LogEntry::new();
+
+        // Temperature readings
+        for temp in &self.temperatures {
+            let key = format!("{}|Temperature", temp.sensor_name);
+            if self.logged_rows.contains(&key) {
+                entry.values.insert(key, temp.temperature);
+            }
+        }
+
+        // CPU Memory
+        let cpu_mem_key = "CPU|Memory".to_string();
+        if self.logged_rows.contains(&cpu_mem_key) {
+            entry.values.insert(cpu_mem_key, self.cpu.memory_used_gb);
+        }
+
+        // CPU Power
+        let cpu_power_key = "CPU|Power".to_string();
+        if self.logged_rows.contains(&cpu_power_key) {
+            if let Some(power) = self.cpu.power_usage_w {
+                entry.values.insert(cpu_power_key, power);
+            }
+        }
+
+        // CPU Clock (per-core)
+        for core in &self.cpu.cores {
+            let key = format!("{}|Clock", core.name);
+            if self.logged_rows.contains(&key) {
+                entry.values.insert(key, core.clock_speed_mhz);
+            }
+        }
+
+        // GPU metrics
+        for gpu in &self.gpus {
+            let mem_key = format!("{}|Memory", gpu.name);
+            if self.logged_rows.contains(&mem_key) {
+                entry.values.insert(mem_key, gpu.memory_used_mb as f32);
+            }
+
+            let temp_key = format!("{}|Temperature", gpu.name);
+            if self.logged_rows.contains(&temp_key) {
+                entry.values.insert(temp_key, gpu.temperature_c);
+            }
+
+            let power_key = format!("{}|Power", gpu.name);
+            if self.logged_rows.contains(&power_key) {
+                entry.values.insert(power_key, gpu.power_draw_w);
+            }
+        }
+
+        // Fan RPM
+        for (i, fan) in self.fans.iter().enumerate() {
+            let key = format!("Fan {:02}|RPM", i + 1);
+            if self.logged_rows.contains(&key) {
+                if let Some(rpm) = fan.rpm {
+                    entry.values.insert(key, rpm as f32);
+                }
+            }
+        }
+
+        // Only add entry if we have values
+        if !entry.values.is_empty() {
+            self.log_entries.push(entry);
+        }
+    }
+
+    /// Start logging - clears previous log entries
+    pub fn start_logging(&mut self) {
+        self.log_entries.clear();
+        self.logging_active = true;
+    }
+
+    /// Stop logging
+    pub fn stop_logging(&mut self) {
+        self.logging_active = false;
+    }
+
+    /// Toggle a row's inclusion in logging
+    pub fn toggle_logged_row(&mut self, key: &str) {
+        if self.logged_rows.contains(key) {
+            self.logged_rows.remove(key);
+        } else {
+            self.logged_rows.insert(key.to_string());
+        }
+    }
+
+    /// Check if a row is selected for logging
+    pub fn is_row_logged(&self, key: &str) -> bool {
+        self.logged_rows.contains(key)
+    }
+
+    /// Handle row click with shift-select support
+    /// Returns true if the row state was toggled
+    pub fn handle_row_click(&mut self, row_index: usize, row_key: &str, all_row_keys: &[String], shift_held: bool) {
+        if shift_held {
+            if let Some(last_index) = self.last_clicked_row_index {
+                // Determine the range
+                let start = last_index.min(row_index);
+                let end = last_index.max(row_index);
+
+                // Determine the target state based on the clicked row's current state
+                // If the clicked row is not logged, we'll select all in range
+                // If the clicked row is logged, we'll deselect all in range
+                let target_state = !self.logged_rows.contains(row_key);
+
+                // Apply to all rows in range
+                for idx in start..=end {
+                    if idx < all_row_keys.len() {
+                        let key = &all_row_keys[idx];
+                        if target_state {
+                            self.logged_rows.insert(key.clone());
+                        } else {
+                            self.logged_rows.remove(key);
+                        }
+                    }
+                }
+            } else {
+                // No previous click, just toggle this one
+                self.toggle_logged_row(row_key);
+            }
+        } else {
+            // Regular click - just toggle
+            self.toggle_logged_row(row_key);
+        }
+
+        // Update last clicked index
+        self.last_clicked_row_index = Some(row_index);
+    }
+
+    /// Build a list of all row keys in display order
+    pub fn build_row_keys(&self) -> Vec<String> {
+        let mut keys = Vec::new();
+
+        // Temperature rows
+        for temp in &self.temperatures {
+            keys.push(format!("{}|Temperature", temp.sensor_name));
+        }
+
+        // CPU Memory
+        keys.push("CPU|Memory".to_string());
+
+        // CPU Power
+        keys.push("CPU|Power".to_string());
+
+        // CPU Clock (per-core)
+        for core in &self.cpu.cores {
+            keys.push(format!("{}|Clock", core.name));
+        }
+
+        // GPU metrics
+        for gpu in &self.gpus {
+            keys.push(format!("{}|Memory", gpu.name));
+            keys.push(format!("{}|Temperature", gpu.name));
+            keys.push(format!("{}|Power", gpu.name));
+        }
+
+        // Fan RPM
+        for (i, _fan) in self.fans.iter().enumerate() {
+            keys.push(format!("Fan {:02}|RPM", i + 1));
+        }
+
+        keys
+    }
+
+    /// Export log entries to CSV format
+    pub fn export_csv(&self) -> String {
+        if self.log_entries.is_empty() {
+            return String::new();
+        }
+
+        // Collect all unique column names from all entries
+        let mut columns: Vec<String> = self.log_entries
+            .iter()
+            .flat_map(|e| e.values.keys().cloned())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        columns.sort();
+
+        let mut csv = String::new();
+
+        // Header row
+        csv.push_str("Timestamp");
+        for col in &columns {
+            csv.push(',');
+            // Escape column name if it contains special characters
+            csv.push_str(&escape_csv_field(col));
+        }
+        csv.push('\n');
+
+        // Data rows
+        for entry in &self.log_entries {
+            csv.push_str(&entry.timestamp_iso8601());
+            for col in &columns {
+                csv.push(',');
+                if let Some(value) = entry.values.get(col) {
+                    csv.push_str(&format!("{:.2}", value));
+                }
+            }
+            csv.push('\n');
+        }
+
+        csv
     }
 
     /// Reset all historical min/max/avg data
@@ -124,5 +408,14 @@ impl MonitorState {
         self.historical_cpu_mem = MinMaxAvg::default();
         self.historical_cpu_power = MinMaxAvg::default();
         self.historical_cpu_clock.clear();
+    }
+}
+
+/// Escape a field for CSV format
+fn escape_csv_field(field: &str) -> String {
+    if field.contains(',') || field.contains('"') || field.contains('\n') {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
     }
 }

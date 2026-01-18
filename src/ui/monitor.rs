@@ -1,6 +1,6 @@
 //! UI for the monitor tab.
 
-use crate::monitor::MonitorState;
+use crate::monitor::{MonitorState, PollingRate};
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 
@@ -11,9 +11,66 @@ pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
             if ui.small_button("🔄 Reset Min/Max/Avg").clicked() {
                 state.reset_historical();
             }
+
+            ui.add_space(10.0);
+
+            // Polling rate toggle
+            ui.label("Polling:");
+            let fast_selected = state.polling_rate == PollingRate::Fast;
+            let regular_selected = state.polling_rate == PollingRate::Regular;
+            if ui.selectable_label(fast_selected, "Fast (0.1s)").clicked() {
+                state.polling_rate = PollingRate::Fast;
+            }
+            if ui.selectable_label(regular_selected, "Regular (1s)").clicked() {
+                state.polling_rate = PollingRate::Regular;
+            }
+
+            ui.add_space(10.0);
+
+            // Logging controls
+            if state.logging_active {
+                if ui.small_button("⏹ Stop Logging").clicked() {
+                    state.stop_logging();
+                }
+                ui.label(format!("📊 {} entries", state.log_entries.len()));
+            } else {
+                if ui.small_button("▶ Start Logging").clicked() {
+                    state.start_logging();
+                }
+            }
+
+            ui.add_space(10.0);
+
+            // Save CSV button (only show if we have log entries)
+            if !state.log_entries.is_empty() {
+                if ui.small_button("💾 Save CSV").clicked() {
+                    let csv_content = state.export_csv();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("CSV", &["csv"])
+                        .set_file_name("tricorder_log.csv")
+                        .save_file()
+                    {
+                        if let Err(e) = std::fs::write(&path, csv_content) {
+                            eprintln!("Failed to save CSV: {}", e);
+                        }
+                    }
+                }
+            }
         });
     });
-    ui.add_space(10.0);
+
+    // Hint for shift-select
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("💡 Tip: Shift+click checkboxes to select a range").small().weak());
+    });
+
+    ui.add_space(5.0);
+
+    // Build all row keys upfront for shift-select functionality
+    let all_row_keys = state.build_row_keys();
+
+    // Check if shift is held
+    let shift_held = ui.input(|i| i.modifiers.shift);
 
     // Get available height for the table to fill the remaining space
     let available_height = ui.available_height();
@@ -22,6 +79,7 @@ pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
         .striped(true)
         .resizable(true)
         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+        .column(Column::auto().at_least(30.0)) // Checkbox column
         .column(Column::auto())
         .column(Column::auto())
         .column(Column::auto())
@@ -34,6 +92,9 @@ pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
 
     table
         .header(20.0, |mut header| {
+            header.col(|ui| {
+                ui.strong("Log");
+            });
             header.col(|ui| {
                 ui.strong("Device");
             });
@@ -54,16 +115,37 @@ pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
             });
         })
         .body(|mut body| {
-            render_temperature_rows(&mut body, state);
-            render_cpu_rows(&mut body, state);
-            render_gpu_rows(&mut body, state);
-            render_fan_rows(&mut body, state);
+            let mut row_index = 0usize;
+            render_temperature_rows(&mut body, state, &all_row_keys, &mut row_index, shift_held);
+            render_cpu_rows(&mut body, state, &all_row_keys, &mut row_index, shift_held);
+            render_gpu_rows(&mut body, state, &all_row_keys, &mut row_index, shift_held);
+            render_fan_rows(&mut body, state, &all_row_keys, &mut row_index, shift_held);
         });
 }
 
-fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
+fn render_cpu_rows(
+    body: &mut egui_extras::TableBody,
+    state: &mut MonitorState,
+    all_row_keys: &[String],
+    row_index: &mut usize,
+    shift_held: bool,
+) {
     // Memory
+    let mem_key = "CPU|Memory".to_string();
+    let mem_logged = state.is_row_logged(&mem_key);
+    let mem_row_index = *row_index;
+    *row_index += 1;
+
+    let mem_used = state.cpu.memory_used_gb;
+    let mem_stats = (state.historical_cpu_mem.min, state.historical_cpu_mem.max, state.historical_cpu_mem.avg);
+
     body.row(30.0, |mut row| {
+        row.col(|ui| {
+            let mut checked = mem_logged;
+            if ui.checkbox(&mut checked, "").clicked() {
+                state.handle_row_click(mem_row_index, &mem_key, all_row_keys, shift_held);
+            }
+        });
         row.col(|ui| {
             ui.label("CPU");
         });
@@ -72,28 +154,46 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
         });
         row.col(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{:.2} GB", state.cpu.memory_used_gb));
+                ui.label(format!("{:.2} GB", mem_used));
             });
         });
         row.col(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{:.2}", state.historical_cpu_mem.min));
+                ui.label(format!("{:.2}", mem_stats.0));
             });
         });
         row.col(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{:.2}", state.historical_cpu_mem.max));
+                ui.label(format!("{:.2}", mem_stats.1));
             });
         });
         row.col(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{:.2}", state.historical_cpu_mem.avg));
+                ui.label(format!("{:.2}", mem_stats.2));
             });
         });
     });
 
     // Power - always show row, with helpful message if unavailable
+    let power_key = "CPU|Power".to_string();
+    let power_logged = state.is_row_logged(&power_key);
+    let power_row_index = *row_index;
+    *row_index += 1;
+
+    let power_usage = state.cpu.power_usage_w;
+    let power_stats = (
+        state.historical_cpu_power.min,
+        state.historical_cpu_power.max,
+        state.historical_cpu_power.avg,
+    );
+
     body.row(30.0, |mut row| {
+        row.col(|ui| {
+            let mut checked = power_logged;
+            if ui.checkbox(&mut checked, "").clicked() {
+                state.handle_row_click(power_row_index, &power_key, all_row_keys, shift_held);
+            }
+        });
         row.col(|ui| {
             ui.label("CPU");
         });
@@ -102,7 +202,7 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
         });
         row.col(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(power) = state.cpu.power_usage_w {
+                if let Some(power) = power_usage {
                     ui.label(format!("{:.1}W", power));
                 } else {
                     ui.label("N/A (RAPL permission)");
@@ -111,8 +211,8 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
         });
         row.col(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if state.historical_cpu_power.max > 0.0 {
-                    ui.label(format!("{:.1}", state.historical_cpu_power.min));
+                if power_stats.1 > 0.0 {
+                    ui.label(format!("{:.1}", power_stats.0));
                 } else {
                     ui.label("-");
                 }
@@ -120,8 +220,8 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
         });
         row.col(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if state.historical_cpu_power.max > 0.0 {
-                    ui.label(format!("{:.1}", state.historical_cpu_power.max));
+                if power_stats.1 > 0.0 {
+                    ui.label(format!("{:.1}", power_stats.1));
                 } else {
                     ui.label("-");
                 }
@@ -129,8 +229,8 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
         });
         row.col(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if state.historical_cpu_power.max > 0.0 {
-                    ui.label(format!("{:.1}", state.historical_cpu_power.avg));
+                if power_stats.1 > 0.0 {
+                    ui.label(format!("{:.1}", power_stats.2));
                 } else {
                     ui.label("-");
                 }
@@ -139,24 +239,42 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
     });
 
     // Per-core Clock Speeds
-    for core in &state.cpu.cores {
-        let stats = state.historical_cpu_clock.get(&core.name);
+    // Collect core data first to avoid borrow issues
+    let cores: Vec<_> = state.cpu.cores.iter().map(|c| (c.name.clone(), c.clock_speed_mhz)).collect();
+    let clock_stats: Vec<_> = cores.iter().map(|(name, _)| {
+        state.historical_cpu_clock.get(name).cloned()
+    }).collect();
+
+    for (i, (core_name, clock_speed)) in cores.iter().enumerate() {
+        let clock_key = format!("{}|Clock", core_name);
+        let clock_logged = state.is_row_logged(&clock_key);
+        let current_row_index = *row_index;
+        *row_index += 1;
+
+        let stats = clock_stats[i].clone();
+
         body.row(30.0, |mut row| {
             row.col(|ui| {
-                ui.label(&core.name);
+                let mut checked = clock_logged;
+                if ui.checkbox(&mut checked, "").clicked() {
+                    state.handle_row_click(current_row_index, &clock_key, all_row_keys, shift_held);
+                }
+            });
+            row.col(|ui| {
+                ui.label(core_name);
             });
             row.col(|ui| {
                 ui.label("Clock");
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(format!("{:.0} MHz", core.clock_speed_mhz));
+                    ui.label(format!("{:.0} MHz", clock_speed));
                 });
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(stats) = stats {
-                        ui.label(format!("{:.0}", stats.min));
+                    if let Some(ref s) = stats {
+                        ui.label(format!("{:.0}", s.min));
                     } else {
                         ui.label("-");
                     }
@@ -164,8 +282,8 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(stats) = stats {
-                        ui.label(format!("{:.0}", stats.max));
+                    if let Some(ref s) = stats {
+                        ui.label(format!("{:.0}", s.max));
                     } else {
                         ui.label("-");
                     }
@@ -173,8 +291,8 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(stats) = stats {
-                        ui.label(format!("{:.0}", stats.avg));
+                    if let Some(ref s) = stats {
+                        ui.label(format!("{:.0}", s.avg));
                     } else {
                         ui.label("-");
                     }
@@ -184,25 +302,58 @@ fn render_cpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
     }
 }
 
-fn render_gpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
+fn render_gpu_rows(
+    body: &mut egui_extras::TableBody,
+    state: &mut MonitorState,
+    all_row_keys: &[String],
+    row_index: &mut usize,
+    shift_held: bool,
+) {
     if state.gpus.is_empty() {
         return;
     }
-    for gpu in &state.gpus {
+
+    // Collect GPU data to avoid borrow issues
+    let gpus: Vec<_> = state.gpus.iter().map(|g| {
+        (g.name.clone(), g.memory_used_mb, g.temperature_c, g.power_draw_w)
+    }).collect();
+
+    let gpu_stats: Vec<_> = gpus.iter().map(|(name, _, _, _)| {
+        (
+            state.historical_gpu_mem.get(name).cloned(),
+            state.historical_gpu_temp.get(name).cloned(),
+            state.historical_gpu_power.get(name).cloned(),
+        )
+    }).collect();
+
+    for (i, (gpu_name, memory_used_mb, temperature_c, power_draw_w)) in gpus.iter().enumerate() {
+        let (mem_stats, temp_stats, power_stats) = gpu_stats[i].clone();
+
         // Memory
+        let mem_key = format!("{}|Memory", gpu_name);
+        let mem_logged = state.is_row_logged(&mem_key);
+        let mem_row_index = *row_index;
+        *row_index += 1;
+
         body.row(30.0, |mut row| {
             row.col(|ui| {
-                ui.label(gpu.name.clone());
+                let mut checked = mem_logged;
+                if ui.checkbox(&mut checked, "").clicked() {
+                    state.handle_row_click(mem_row_index, &mem_key, all_row_keys, shift_held);
+                }
+            });
+            row.col(|ui| {
+                ui.label(gpu_name);
             });
             row.col(|ui| {
                 ui.label("Memory");
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(format!("{:.0} MB", gpu.memory_used_mb));
+                    ui.label(format!("{:.0} MB", memory_used_mb));
                 });
             });
-            if let Some(stats) = state.historical_gpu_mem.get(&gpu.name) {
+            if let Some(ref stats) = mem_stats {
                 row.col(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(format!("{:.0}", stats.min));
@@ -220,20 +371,32 @@ fn render_gpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
                 });
             }
         });
+
         // Temperature
+        let temp_key = format!("{}|Temperature", gpu_name);
+        let temp_logged = state.is_row_logged(&temp_key);
+        let temp_row_index = *row_index;
+        *row_index += 1;
+
         body.row(30.0, |mut row| {
             row.col(|ui| {
-                ui.label(gpu.name.clone());
+                let mut checked = temp_logged;
+                if ui.checkbox(&mut checked, "").clicked() {
+                    state.handle_row_click(temp_row_index, &temp_key, all_row_keys, shift_held);
+                }
+            });
+            row.col(|ui| {
+                ui.label(gpu_name);
             });
             row.col(|ui| {
                 ui.label("Temperature");
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(format!("{:.1}°C", gpu.temperature_c));
+                    ui.label(format!("{:.1}°C", temperature_c));
                 });
             });
-            if let Some(stats) = state.historical_gpu_temp.get(&gpu.name) {
+            if let Some(ref stats) = temp_stats {
                 row.col(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(format!("{:.1}", stats.min));
@@ -251,20 +414,32 @@ fn render_gpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
                 });
             }
         });
+
         // Power
+        let power_key = format!("{}|Power", gpu_name);
+        let power_logged = state.is_row_logged(&power_key);
+        let power_row_index = *row_index;
+        *row_index += 1;
+
         body.row(30.0, |mut row| {
             row.col(|ui| {
-                ui.label(gpu.name.clone());
+                let mut checked = power_logged;
+                if ui.checkbox(&mut checked, "").clicked() {
+                    state.handle_row_click(power_row_index, &power_key, all_row_keys, shift_held);
+                }
+            });
+            row.col(|ui| {
+                ui.label(gpu_name);
             });
             row.col(|ui| {
                 ui.label("Power");
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(format!("{:.1}W", gpu.power_draw_w));
+                    ui.label(format!("{:.1}W", power_draw_w));
                 });
             });
-            if let Some(stats) = state.historical_gpu_power.get(&gpu.name) {
+            if let Some(ref stats) = power_stats {
                 row.col(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(format!("{:.1}", stats.min));
@@ -285,17 +460,42 @@ fn render_gpu_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
     }
 }
 
-fn render_fan_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
+fn render_fan_rows(
+    body: &mut egui_extras::TableBody,
+    state: &mut MonitorState,
+    all_row_keys: &[String],
+    row_index: &mut usize,
+    shift_held: bool,
+) {
     if state.fans.is_empty() {
         return;
     }
-    for (i, fan) in state.fans.iter().enumerate() {
-        // Use fan.id as the unique key (matches model.rs)
-        // Display as "Fan 01", "Fan 02", etc.
+
+    // Collect fan data to avoid borrow issues
+    let fans: Vec<_> = state.fans.iter().enumerate().map(|(i, f)| {
+        (i, f.id.clone(), f.rpm)
+    }).collect();
+
+    let fan_stats: Vec<_> = fans.iter().map(|(_, fan_id, _)| {
+        state.historical_fan_rpm.get(fan_id).cloned()
+    }).collect();
+
+    for (idx, (i, _fan_id, rpm)) in fans.iter().enumerate() {
         let display_label = format!("Fan {:02}", i + 1);
-        let stats = state.historical_fan_rpm.get(&fan.id);
+        let key = format!("Fan {:02}|RPM", i + 1);
+        let logged = state.is_row_logged(&key);
+        let current_row_index = *row_index;
+        *row_index += 1;
+
+        let stats = fan_stats[idx].clone();
 
         body.row(30.0, |mut row| {
+            row.col(|ui| {
+                let mut checked = logged;
+                if ui.checkbox(&mut checked, "").clicked() {
+                    state.handle_row_click(current_row_index, &key, all_row_keys, shift_held);
+                }
+            });
             row.col(|ui| {
                 ui.label(&display_label);
             });
@@ -304,7 +504,7 @@ fn render_fan_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(rpm) = fan.rpm {
+                    if let Some(rpm) = rpm {
                         ui.label(rpm.to_string());
                     } else {
                         ui.label("N/A");
@@ -313,8 +513,8 @@ fn render_fan_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(stats) = stats {
-                        ui.label(format!("{:.0}", stats.min));
+                    if let Some(ref s) = stats {
+                        ui.label(format!("{:.0}", s.min));
                     } else {
                         ui.label("N/A");
                     }
@@ -322,8 +522,8 @@ fn render_fan_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(stats) = stats {
-                        ui.label(format!("{:.0}", stats.max));
+                    if let Some(ref s) = stats {
+                        ui.label(format!("{:.0}", s.max));
                     } else {
                         ui.label("N/A");
                     }
@@ -331,8 +531,8 @@ fn render_fan_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(stats) = stats {
-                        ui.label(format!("{:.0}", stats.avg));
+                    if let Some(ref s) = stats {
+                        ui.label(format!("{:.0}", s.avg));
                     } else {
                         ui.label("N/A");
                     }
@@ -342,29 +542,57 @@ fn render_fan_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
     }
 }
 
-fn render_temperature_rows(body: &mut egui_extras::TableBody, state: &MonitorState) {
+fn render_temperature_rows(
+    body: &mut egui_extras::TableBody,
+    state: &mut MonitorState,
+    all_row_keys: &[String],
+    row_index: &mut usize,
+    shift_held: bool,
+) {
     if state.temperatures.is_empty() {
         return;
     }
-    for temp in &state.temperatures {
-        let stats = state.historical_temp.get(&temp.sensor_name);
+
+    // Collect temperature data to avoid borrow issues
+    let temps: Vec<_> = state.temperatures.iter().map(|t| {
+        (t.sensor_name.clone(), t.temperature, t.high, t.critical)
+    }).collect();
+
+    let temp_stats: Vec<_> = temps.iter().map(|(name, _, _, _)| {
+        state.historical_temp.get(name).cloned()
+    }).collect();
+
+    for (i, (sensor_name, temperature, high, critical)) in temps.iter().enumerate() {
+        let key = format!("{}|Temperature", sensor_name);
+        let logged = state.is_row_logged(&key);
+        let current_row_index = *row_index;
+        *row_index += 1;
+
+        let stats = temp_stats[i].clone();
+
         body.row(30.0, |mut row| {
             row.col(|ui| {
-                ui.label(temp.sensor_name.clone());
+                let mut checked = logged;
+                if ui.checkbox(&mut checked, "").clicked() {
+                    state.handle_row_click(current_row_index, &key, all_row_keys, shift_held);
+                }
+            });
+            row.col(|ui| {
+                ui.label(sensor_name);
             });
             row.col(|ui| {
                 ui.label("Temperature");
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let color = temp_color(temp.temperature, temp.high, temp.critical);
-                    ui.colored_label(color, format_temp(temp.temperature));
+                    let color = temp_color(*temperature, *high, *critical);
+                    ui.colored_label(color, format_temp(*temperature));
                 });
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(stats) = stats {
-                        ui.label(format!("{:.1}°C", stats.min));
+                    if let Some(ref s) = stats {
+                        ui.label(format!("{:.1}°C", s.min));
                     } else {
                         ui.label("N/A");
                     }
@@ -372,8 +600,8 @@ fn render_temperature_rows(body: &mut egui_extras::TableBody, state: &MonitorSta
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(stats) = stats {
-                        ui.label(format!("{:.1}°C", stats.max));
+                    if let Some(ref s) = stats {
+                        ui.label(format!("{:.1}°C", s.max));
                     } else {
                         ui.label("N/A");
                     }
@@ -381,8 +609,8 @@ fn render_temperature_rows(body: &mut egui_extras::TableBody, state: &MonitorSta
             });
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(stats) = stats {
-                        ui.label(format!("{:.1}°C", stats.avg));
+                    if let Some(ref s) = stats {
+                        ui.label(format!("{:.1}°C", s.avg));
                     } else {
                         ui.label("N/A");
                     }
