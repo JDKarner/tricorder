@@ -3,6 +3,7 @@
 mod audio;
 mod config;
 mod monitor;
+mod privileged;
 mod system_info;
 mod ui;
 
@@ -228,7 +229,7 @@ impl TricorderApp {
 
                 if ui.button("📋 Copy JSON").clicked() {
                     if let Ok(json) = serde_json::to_string_pretty(&info) {
-                        ui.output_mut(|o| o.copied_text = json);
+                        ui.ctx().copy_text(json);
                     }
                 }
 
@@ -265,6 +266,10 @@ impl TricorderApp {
 fn main() -> Result<(), eframe::Error> {
     let cli = Cli::parse();
     let config = load_config();
+
+    // Initialize privileged operations early (single pkexec prompt for all root operations)
+    // This sets up RAPL permissions and caches dmidecode output
+    privileged::initialize();
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

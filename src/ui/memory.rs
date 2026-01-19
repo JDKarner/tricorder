@@ -20,7 +20,7 @@ pub fn render_memory(ui: &mut egui::Ui, info: &SystemInfo, config: &Config) {
             ui.add_space(config.spacing.item_spacing);
             ui.label(egui::RichText::new("Memory Modules:").size(config.font_sizes.body));
             egui::ScrollArea::vertical()
-                .id_source("memory_modules_scroll_area")
+                .id_salt("memory_modules_scroll_area")
                 .max_height(300.0)
                 .show(ui, |ui| {
                     for module in &info.memory_modules {

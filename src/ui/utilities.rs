@@ -5,6 +5,7 @@
 
 use crate::audio::{start_audio_test, start_audio_output_test, AudioTestType, AudioTesting};
 use crate::config::{parse_color, Config};
+use crate::privileged;
 use crate::system_info::SystemInfo;
 use eframe::egui::{self, Color32, Key, Ui, ViewportCommand};
 use std::fs;
@@ -261,57 +262,28 @@ impl SmartLogState {
         thread::spawn(move || {
             let mut log_results = Vec::new();
 
-            for device in &devices {
-                // Extract just the device name (e.g., "nvme0n1" or "sda"), stripping /dev/ if present
-                let device_name = device.trim().trim_start_matches("/dev/");
-                let device_path = format!("/dev/{}", device_name);
+            *status_message.lock().unwrap() = format!("Running SMART on {} devices...", devices.len());
 
-                // Create the output filename in the selected directory
-                let output_filename = output_dir.join(format!("{}.smartlog", device_name));
+            // Run smartctl on all devices with a single pkexec call (one password prompt)
+            let batch_results = privileged::run_smartctl_batch(&devices);
 
-                *status_message.lock().unwrap() = format!("Running SMART on {}...", device_name);
+            // Process results and write files
+            for result in batch_results {
+                let output_filename = output_dir.join(format!("{}.smartlog", result.device_name));
 
-                // Run smartctl with sudo to access drive
-                let output = Command::new("sudo")
-                    .args(["smartctl", "--all", &device_path])
-                    .output();
-
-                match output {
-                    Ok(output) => {
-                        let stdout = String::from_utf8_lossy(&output.stdout);
-                        let stderr = String::from_utf8_lossy(&output.stderr);
-
-                        // Combine stdout and stderr for the log
-                        let mut content = stdout.to_string();
-                        if !stderr.is_empty() {
-                            content.push_str("\n--- STDERR ---\n");
-                            content.push_str(&stderr);
-                        }
-
-                        // Write file using tee command (works with root permissions)
-                        let tee_result = Command::new("tee")
-                            .arg(&output_filename)
-                            .stdin(std::process::Stdio::piped())
-                            .stdout(std::process::Stdio::null())
-                            .spawn()
-                            .and_then(|mut child| {
-                                use std::io::Write;
-                                if let Some(ref mut stdin) = child.stdin {
-                                    stdin.write_all(content.as_bytes())?;
-                                }
-                                child.wait()
-                            });
-
-                        match tee_result {
+                match result.output {
+                    Ok(content) => {
+                        // Write the output to file
+                        match std::fs::write(&output_filename, &content) {
                             Ok(_) => {
                                 log_results.push((
-                                    device_name.to_string(),
+                                    result.device_name,
                                     Ok(format!("Saved to {}", output_filename.display())),
                                 ));
                             }
                             Err(e) => {
                                 log_results.push((
-                                    device_name.to_string(),
+                                    result.device_name,
                                     Err(format!("Failed to write file: {}", e)),
                                 ));
                             }
@@ -319,8 +291,8 @@ impl SmartLogState {
                     }
                     Err(e) => {
                         log_results.push((
-                            device_name.to_string(),
-                            Err(format!("Failed to run smartctl: {}", e)),
+                            result.device_name,
+                            Err(e),
                         ));
                     }
                 }
@@ -451,12 +423,15 @@ fn run_speed_test(interface: String, state: SpeedTestState) {
         *error.lock().unwrap() = None;
         *status.lock().unwrap() = format!("Testing on {}...", interface);
 
-        // Use a 10MB test file from a fast CDN
-        // We'll use Cloudflare's speed test endpoint
+        // Use larger test files for accurate measurements on fast connections
+        // 100MB files are better for gigabit+ connections
         let test_urls = [
-            "https://speed.cloudflare.com/__down?bytes=10000000",
-            "http://speedtest.tele2.net/10MB.zip",
-            "http://proof.ovh.net/files/10Mb.dat",
+            // Cloudflare - very fast, supports large downloads
+            "https://speed.cloudflare.com/__down?bytes=100000000",
+            // Hetzner - fast European servers
+            "https://speed.hetzner.de/100MB.bin",
+            // Fallback to smaller files if large ones fail
+            "https://speed.cloudflare.com/__down?bytes=25000000",
         ];
 
         let mut success = false;
@@ -467,33 +442,56 @@ fn run_speed_test(interface: String, state: SpeedTestState) {
             *progress.lock().unwrap() = (i as f32) / (test_urls.len() as f32) * 0.5;
 
             // Run curl with interface binding
+            // Use write-out to get download speed, time, and size for better diagnostics
             let start = Instant::now();
             let output = Command::new("curl")
                 .args([
                     "--interface", &interface,
                     "-o", "/dev/null",
                     "-s",
-                    "-w", "%{speed_download}",
-                    "--connect-timeout", "10",
-                    "--max-time", "30",
+                    "-w", "%{speed_download}\n%{size_download}\n%{time_total}",
+                    "--connect-timeout", "15",
+                    "--max-time", "60",
+                    "-L",  // Follow redirects
                     url,
                 ])
                 .output();
 
             match output {
                 Ok(output) if output.status.success() => {
-                    let speed_str = String::from_utf8_lossy(&output.stdout);
-                    if let Ok(bytes_per_sec) = speed_str.trim().parse::<f64>() {
-                        let mbps = (bytes_per_sec * 8.0) / 1_000_000.0;
-                        if mbps > 0.1 {
-                            final_speed = final_speed.max(mbps);
-                            success = true;
-                            *progress.lock().unwrap() = 0.5 + ((i as f32 + 1.0) / (test_urls.len() as f32) * 0.5);
+                    let output_str = String::from_utf8_lossy(&output.stdout);
+                    let lines: Vec<&str> = output_str.trim().lines().collect();
+
+                    // Parse speed_download (bytes/sec), size_download, time_total
+                    if let Some(speed_str) = lines.first() {
+                        if let Ok(bytes_per_sec) = speed_str.trim().parse::<f64>() {
+                            // For very fast connections, also calculate from size/time as backup
+                            let mut mbps = (bytes_per_sec * 8.0) / 1_000_000.0;
+
+                            // If curl reports 0 or very low speed but we have size/time, calculate manually
+                            if mbps < 1.0 && lines.len() >= 3 {
+                                if let (Ok(size), Ok(time)) = (
+                                    lines[1].trim().parse::<f64>(),
+                                    lines[2].trim().parse::<f64>(),
+                                ) {
+                                    if time > 0.0 && size > 0.0 {
+                                        let calc_bps = size / time;
+                                        let calc_mbps = (calc_bps * 8.0) / 1_000_000.0;
+                                        mbps = mbps.max(calc_mbps);
+                                    }
+                                }
+                            }
+
+                            if mbps > 0.1 {
+                                final_speed = final_speed.max(mbps);
+                                success = true;
+                                *progress.lock().unwrap() = 0.5 + ((i as f32 + 1.0) / (test_urls.len() as f32) * 0.5);
+                            }
                         }
                     }
                     let elapsed = start.elapsed();
-                    if elapsed > Duration::from_secs(25) {
-                        // Good enough, don't try more servers
+                    // For gigabit connections, even 100MB downloads fast - if we got a good result, we can stop
+                    if success && (elapsed > Duration::from_secs(3) || final_speed > 100.0) {
                         break;
                     }
                 }
@@ -503,6 +501,7 @@ fn run_speed_test(interface: String, state: SpeedTestState) {
                         *error.lock().unwrap() = Some(format!("Interface {} not available", interface));
                         break;
                     }
+                    // Continue to next server on other errors
                 }
                 Err(e) => {
                     if i == test_urls.len() - 1 && !success {
@@ -731,7 +730,7 @@ fn render_speed_test(ui: &mut Ui, speed_test: &mut SpeedTestState, config: &Conf
                 .map(|i| format!("{} {}", i.interface_type.icon(), i.name))
                 .unwrap_or_else(|| "None".to_string());
 
-            egui::ComboBox::from_id_source("speed_test_interface")
+            egui::ComboBox::from_id_salt("speed_test_interface")
                 .selected_text(&selected_name)
                 .show_ui(ui, |ui| {
                     for (idx, iface) in speed_test.interfaces.iter().enumerate() {
@@ -1163,7 +1162,7 @@ pub fn render_pixel_test_overlay(ctx: &egui::Context, pixel_test: &mut PixelTest
     });
 
     // Render fullscreen solid color overlay
-    let screen_rect = ctx.screen_rect();
+    let screen_rect = ctx.viewport_rect();
     let color = pixel_test.current_color();
 
     egui::Area::new(egui::Id::new("pixel_test_overlay"))

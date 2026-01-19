@@ -9,6 +9,7 @@ mod wifi;
 
 pub use types::*;
 
+use crate::privileged;
 use sysinfo::System;
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -44,8 +45,8 @@ pub fn gather_system_info() -> SystemInfo {
         total_memory_bytes as f64 / 1024.0 / 1024.0 / 1024.0
     );
 
-    // Get detailed memory info using dmidecode
-    let dmidecode_output = get_dmidecode_output();
+    // Get detailed memory info using cached dmidecode output from privileged module
+    let dmidecode_output = privileged::get_dmidecode_output();
     let (memory_modules, memory_warning) = memory::get_memory_details(&dmidecode_output);
 
     // GPU Information
@@ -80,19 +81,4 @@ pub fn gather_system_info() -> SystemInfo {
         audio_output_devices,
         firmware,
     }
-}
-
-fn get_dmidecode_output() -> String {
-    use std::process::Command;
-
-    if let Ok(output) = Command::new("pkexec").args(&["dmidecode"]).output() {
-        if output.status.success() {
-            return String::from_utf8_lossy(&output.stdout).to_string();
-        }
-    } else if let Ok(output) = Command::new("sudo").args(&["-n", "dmidecode"]).output() {
-        if output.status.success() {
-            return String::from_utf8_lossy(&output.stdout).to_string();
-        }
-    }
-    String::new()
 }

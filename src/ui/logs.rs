@@ -73,7 +73,7 @@ pub fn render_logs_tab(ui: &mut Ui, state: &mut LogsState) {
 
         // Priority filter
         ui.label("Min Priority:");
-        egui::ComboBox::from_id_source("logs_priority_filter")
+        egui::ComboBox::from_id_salt("logs_priority_filter")
             .selected_text(state.min_priority.name())
             .show_ui(ui, |ui: &mut Ui| {
                 let priorities = [
@@ -145,9 +145,9 @@ pub fn render_logs_tab(ui: &mut Ui, state: &mut LogsState) {
 /// Render a single error entry
 fn render_error_entry(ui: &mut Ui, error: &HardwareError) {
     let frame = egui::Frame::default()
-        .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+        .inner_margin(egui::Margin::symmetric(8, 4))
         .fill(Color32::from_rgb(30, 30, 35))
-        .rounding(4.0);
+        .corner_radius(4.0);
 
     frame.show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -162,10 +162,10 @@ fn render_error_entry(ui: &mut Ui, error: &HardwareError) {
             // Priority badge
             let priority_color = error.priority.color();
             let priority_frame = egui::Frame::default()
-                .inner_margin(egui::Margin::symmetric(4.0, 1.0))
+                .inner_margin(egui::Margin::symmetric(4, 1))
                 .fill(priority_color.gamma_multiply(0.3))
                 .stroke(egui::Stroke::new(1.0, priority_color))
-                .rounding(3.0);
+                .corner_radius(3.0);
 
             priority_frame.show(ui, |ui| {
                 ui.label(

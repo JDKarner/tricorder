@@ -93,7 +93,7 @@ pub fn render_storage(ui: &mut egui::Ui, info: &SystemInfo, config: &Config) {
             );
         } else {
             egui::ScrollArea::vertical()
-                .id_source("storage_devices_scroll_area")
+                .id_salt("storage_devices_scroll_area")
                 .max_height(450.0)
                 .show(ui, |ui| {
                     for device in &info.storage_devices {
