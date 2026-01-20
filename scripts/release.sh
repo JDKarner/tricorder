@@ -47,4 +47,6 @@ sudo apt install -y smartmontools
 
 # 5. Run
 echo "Running $BINARY_NAME..."
-"$TARGET_DIR/$BINARY_NAME"
+#"$TARGET_DIR/$BINARY_NAME"
+cd tricorder
+./tricorder
