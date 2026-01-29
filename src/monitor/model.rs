@@ -4,7 +4,7 @@ use crate::monitor::{Fan, GpuInfo, CpuStats, PcieDeviceInfo};
 use crate::system_info::TemperatureReading;
 use chrono::{DateTime, Local};
 use std::collections::{BTreeMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Polling rate for sensor data
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -103,10 +103,19 @@ pub struct MonitorState {
     pub historical_gpu_mem: BTreeMap<String, MinMaxAvg>,
     pub historical_gpu_temp: BTreeMap<String, MinMaxAvg>,
     pub historical_gpu_power: BTreeMap<String, MinMaxAvg>,
+    /// Cumulative GPU energy consumption in kWh since app started (per GPU)
+    pub gpu_energy_kwh: BTreeMap<String, f32>,
+    /// Last time we updated GPU energy calculation (per GPU)
+    pub last_gpu_energy_update: BTreeMap<String, Instant>,
     pub historical_fan_rpm: BTreeMap<String, MinMaxAvg>,
     pub historical_temp: BTreeMap<String, MinMaxAvg>,
     pub historical_cpu_mem: MinMaxAvg,
     pub historical_cpu_power: MinMaxAvg,
+    /// Cumulative CPU energy consumption in kWh since app started
+    pub cpu_energy_kwh: f32,
+    /// Last time we updated energy calculation
+    #[allow(dead_code)]
+    pub last_energy_update: Option<Instant>,
     pub historical_cpu_clock: BTreeMap<String, MinMaxAvg>,
     #[allow(dead_code)]
     pub update_interval: Duration,
@@ -138,6 +147,15 @@ impl MonitorState {
         self.historical_cpu_mem.update(self.cpu.memory_used_gb);
         if let Some(power) = self.cpu.power_usage_w {
             self.historical_cpu_power.update(power);
+
+            // Calculate cumulative energy consumption
+            let now = Instant::now();
+            if let Some(last_update) = self.last_energy_update {
+                let elapsed_hours = now.duration_since(last_update).as_secs_f32() / 3600.0;
+                // Energy (kWh) = Power (W) * Time (h) / 1000
+                self.cpu_energy_kwh += (power * elapsed_hours) / 1000.0;
+            }
+            self.last_energy_update = Some(now);
         }
 
         // Per-core clock speeds
@@ -163,6 +181,18 @@ impl MonitorState {
                 .entry(name.clone())
                 .and_modify(|e| e.update(gpu.power_draw_w))
                 .or_insert(MinMaxAvg::new(gpu.power_draw_w));
+
+            // Calculate cumulative GPU energy consumption
+            let now = Instant::now();
+            if let Some(last_update) = self.last_gpu_energy_update.get(&name) {
+                let elapsed_hours = now.duration_since(*last_update).as_secs_f32() / 3600.0;
+                // Energy (kWh) = Power (W) * Time (h) / 1000
+                *self.gpu_energy_kwh.entry(name.clone()).or_insert(0.0) +=
+                    (gpu.power_draw_w * elapsed_hours) / 1000.0;
+            } else {
+                self.gpu_energy_kwh.entry(name.clone()).or_insert(0.0);
+            }
+            self.last_gpu_energy_update.insert(name, now);
         }
 
         // Fans
@@ -337,6 +367,9 @@ impl MonitorState {
         // CPU Power
         keys.push("CPU|Power".to_string());
 
+        // CPU Energy consumption (kWh)
+        keys.push("CPU|Energy".to_string());
+
         // CPU Clock (per-core)
         for core in &self.cpu.cores {
             keys.push(format!("{}|Clock", core.name));
@@ -347,6 +380,7 @@ impl MonitorState {
             keys.push(format!("{}|Memory", gpu.name));
             keys.push(format!("{}|Temperature", gpu.name));
             keys.push(format!("{}|Power", gpu.name));
+            keys.push(format!("{}|Energy", gpu.name));
         }
 
         // Fan RPM
@@ -404,10 +438,14 @@ impl MonitorState {
         self.historical_gpu_mem.clear();
         self.historical_gpu_temp.clear();
         self.historical_gpu_power.clear();
+        self.gpu_energy_kwh.clear();
+        self.last_gpu_energy_update.clear();
         self.historical_fan_rpm.clear();
         self.historical_temp.clear();
         self.historical_cpu_mem = MinMaxAvg::default();
         self.historical_cpu_power = MinMaxAvg::default();
+        self.cpu_energy_kwh = 0.0;
+        self.last_energy_update = None;
         self.historical_cpu_clock.clear();
     }
 }

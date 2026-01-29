@@ -244,6 +244,55 @@ fn render_cpu_rows(
         });
     });
 
+    // Cumulative Energy consumption in kWh
+    let energy_key = "CPU|Energy".to_string();
+    let energy_logged = state.is_row_logged(&energy_key);
+    let energy_row_index = *row_index;
+    *row_index += 1;
+
+    let energy_kwh = state.cpu_energy_kwh;
+    let has_power_data = state.cpu.power_usage_w.is_some();
+
+    body.row(30.0, |mut row| {
+        row.col(|ui| {
+            let mut checked = energy_logged;
+            if ui.checkbox(&mut checked, "").clicked() {
+                state.handle_row_click(energy_row_index, &energy_key, all_row_keys, shift_held);
+            }
+        });
+        row.col(|ui| {
+            ui.label("CPU");
+        });
+        row.col(|ui| {
+            ui.label("Energy");
+        });
+        row.col(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if has_power_data {
+                    ui.label(format!("{:.6} kWh", energy_kwh));
+                } else {
+                    ui.label("N/A (RAPL permission)");
+                }
+            });
+        });
+        // Min/Max/Avg columns are not applicable for cumulative energy
+        row.col(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label("-");
+            });
+        });
+        row.col(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label("-");
+            });
+        });
+        row.col(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label("-");
+            });
+        });
+    });
+
     // Per-core Clock Speeds
     // Collect core data first to avoid borrow issues
     let cores: Vec<_> = state.cpu.cores.iter().map(|c| (c.name.clone(), c.clock_speed_mhz)).collect();
@@ -329,11 +378,12 @@ fn render_gpu_rows(
             state.historical_gpu_mem.get(name).cloned(),
             state.historical_gpu_temp.get(name).cloned(),
             state.historical_gpu_power.get(name).cloned(),
+            state.gpu_energy_kwh.get(name).copied().unwrap_or(0.0),
         )
     }).collect();
 
     for (i, (gpu_name, memory_used_mb, temperature_c, power_draw_w)) in gpus.iter().enumerate() {
-        let (mem_stats, temp_stats, power_stats) = gpu_stats[i].clone();
+        let (mem_stats, temp_stats, power_stats, energy_kwh) = gpu_stats[i].clone();
 
         // Memory
         let mem_key = format!("{}|Memory", gpu_name);
@@ -462,6 +512,48 @@ fn render_gpu_rows(
                     });
                 });
             }
+        });
+
+        // Energy (cumulative kWh)
+        let energy_key = format!("{}|Energy", gpu_name);
+        let energy_logged = state.is_row_logged(&energy_key);
+        let energy_row_index = *row_index;
+        *row_index += 1;
+
+        body.row(30.0, |mut row| {
+            row.col(|ui| {
+                let mut checked = energy_logged;
+                if ui.checkbox(&mut checked, "").clicked() {
+                    state.handle_row_click(energy_row_index, &energy_key, all_row_keys, shift_held);
+                }
+            });
+            row.col(|ui| {
+                ui.label(gpu_name);
+            });
+            row.col(|ui| {
+                ui.label("Energy");
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("{:.6} kWh", energy_kwh));
+                });
+            });
+            // Min/Max/Avg columns are not applicable for cumulative energy
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label("-");
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label("-");
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label("-");
+                });
+            });
         });
     }
 }
