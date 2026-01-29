@@ -6,6 +6,7 @@
 
 use crate::system_info::TemperatureReading;
 use log::{debug, trace, warn};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -58,8 +59,11 @@ impl TemperatureMonitor {
         // Discover thermal zones
         self.discover_thermal_zones();
 
+        // Build NVMe PCI address to device name map for proper labeling
+        let nvme_pci_map = build_nvme_pci_map();
+
         // Discover hwmon sensors
-        self.discover_hwmon_sensors();
+        self.discover_hwmon_sensors(&nvme_pci_map);
 
         debug!("Discovered {} temperature sensors", self.sensors.len());
         for sensor in &self.sensors {
@@ -121,7 +125,7 @@ impl TemperatureMonitor {
     }
 
     /// Discover hwmon sensors in /sys/class/hwmon/
-    fn discover_hwmon_sensors(&mut self) {
+    fn discover_hwmon_sensors(&mut self, nvme_pci_map: &HashMap<String, String>) {
         let hwmon_path = Path::new("/sys/class/hwmon");
         if !hwmon_path.exists() {
             return;
@@ -139,7 +143,14 @@ impl TemperatureMonitor {
             let hwmon_dir = entry.path();
 
             // Get device name
-            let device_name = get_hwmon_name(&hwmon_dir);
+            let mut device_name = get_hwmon_name(&hwmon_dir);
+
+            // If this is an NVMe device, try to get the specific device name (nvme0, nvme1, etc.)
+            if device_name.as_deref() == Some("nvme") {
+                if let Some(nvme_name) = get_nvme_device_name(&hwmon_dir, nvme_pci_map) {
+                    device_name = Some(nvme_name);
+                }
+            }
 
             // Look for temp*_input files
             if let Ok(dir_entries) = fs::read_dir(&hwmon_dir) {
@@ -303,6 +314,57 @@ fn read_temp_file(path: &Path) -> Option<f32> {
     let content = fs::read_to_string(path).ok()?;
     let millidegrees: i64 = content.trim().parse().ok()?;
     Some(millidegrees as f32 / 1000.0)
+}
+
+/// Build a map of PCI addresses to NVMe device names (e.g., "0000:01:00.0" -> "nvme0")
+fn build_nvme_pci_map() -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let nvme_class_path = Path::new("/sys/class/nvme");
+
+    if !nvme_class_path.exists() {
+        return map;
+    }
+
+    if let Ok(entries) = fs::read_dir(nvme_class_path) {
+        for entry in entries.flatten() {
+            let nvme_name = entry.file_name().to_string_lossy().to_string();
+            let device_path = entry.path().join("device");
+
+            if let Ok(link) = fs::read_link(&device_path) {
+                // Link target is like "../../../0000:01:00.0"
+                if let Some(address) = link.file_name() {
+                    let address = address.to_string_lossy().to_lowercase();
+                    map.insert(address, nvme_name);
+                }
+            }
+        }
+    }
+
+    debug!("NVMe PCI map for temperature sensors: {:?}", map);
+    map
+}
+
+/// Get the NVMe device name (e.g., "nvme0") for an hwmon directory
+fn get_nvme_device_name(hwmon_dir: &Path, nvme_pci_map: &HashMap<String, String>) -> Option<String> {
+    let device_path = hwmon_dir.join("device");
+
+    if !device_path.is_symlink() {
+        return None;
+    }
+
+    // Read the symlink
+    let link = fs::read_link(&device_path).ok()?;
+    let link_target = link.file_name()?.to_string_lossy().to_lowercase();
+
+    // Case 1: The symlink points directly to an nvme device (e.g., "../../nvme0")
+    // This is the common case for NVMe hwmon sensors
+    if link_target.starts_with("nvme") && !link_target.contains(':') {
+        return Some(link_target);
+    }
+
+    // Case 2: The symlink points to a PCI address (e.g., "../../../0000:01:00.0")
+    // Look up the NVMe device name from our map
+    nvme_pci_map.get(&link_target).cloned()
 }
 
 /// Get the name of an hwmon device

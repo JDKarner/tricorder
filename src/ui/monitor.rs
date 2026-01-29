@@ -125,6 +125,7 @@ pub fn render_monitor_tab(ui: &mut egui::Ui, state: &mut MonitorState) {
             render_temperature_rows(&mut body, state, &all_row_keys, &mut row_index, shift_held);
             render_cpu_rows(&mut body, state, &all_row_keys, &mut row_index, shift_held);
             render_gpu_rows(&mut body, state, &all_row_keys, &mut row_index, shift_held);
+            render_disk_rows(&mut body, state, &all_row_keys, &mut row_index, shift_held);
             render_fan_rows(&mut body, state, &all_row_keys, &mut row_index, shift_held);
         });
 }
@@ -552,6 +553,140 @@ fn render_gpu_rows(
             row.col(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label("-");
+                });
+            });
+        });
+    }
+}
+
+fn render_disk_rows(
+    body: &mut egui_extras::TableBody,
+    state: &mut MonitorState,
+    all_row_keys: &[String],
+    row_index: &mut usize,
+    shift_held: bool,
+) {
+    if state.disks.is_empty() {
+        return;
+    }
+
+    // Collect disk data to avoid borrow issues
+    let disks: Vec<_> = state.disks.iter().map(|d| {
+        (d.name.clone(), d.read_throughput_mb_s, d.write_throughput_mb_s)
+    }).collect();
+
+    let disk_stats: Vec<_> = disks.iter().map(|(name, _, _)| {
+        (
+            state.historical_disk_read.get(name).cloned(),
+            state.historical_disk_write.get(name).cloned(),
+        )
+    }).collect();
+
+    for (i, (disk_name, read_throughput, write_throughput)) in disks.iter().enumerate() {
+        let (read_stats, write_stats) = disk_stats[i].clone();
+
+        // Read throughput row
+        let read_key = format!("{}|Read", disk_name);
+        let read_logged = state.is_row_logged(&read_key);
+        let read_row_index = *row_index;
+        *row_index += 1;
+
+        body.row(30.0, |mut row| {
+            row.col(|ui| {
+                let mut checked = read_logged;
+                if ui.checkbox(&mut checked, "").clicked() {
+                    state.handle_row_click(read_row_index, &read_key, all_row_keys, shift_held);
+                }
+            });
+            row.col(|ui| {
+                ui.label(disk_name);
+            });
+            row.col(|ui| {
+                ui.label("Read");
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("{:.2} MB/s", read_throughput));
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(ref s) = read_stats {
+                        ui.label(format!("{:.2}", s.min));
+                    } else {
+                        ui.label("-");
+                    }
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(ref s) = read_stats {
+                        ui.label(format!("{:.2}", s.max));
+                    } else {
+                        ui.label("-");
+                    }
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(ref s) = read_stats {
+                        ui.label(format!("{:.2}", s.avg));
+                    } else {
+                        ui.label("-");
+                    }
+                });
+            });
+        });
+
+        // Write throughput row
+        let write_key = format!("{}|Write", disk_name);
+        let write_logged = state.is_row_logged(&write_key);
+        let write_row_index = *row_index;
+        *row_index += 1;
+
+        body.row(30.0, |mut row| {
+            row.col(|ui| {
+                let mut checked = write_logged;
+                if ui.checkbox(&mut checked, "").clicked() {
+                    state.handle_row_click(write_row_index, &write_key, all_row_keys, shift_held);
+                }
+            });
+            row.col(|ui| {
+                ui.label(disk_name);
+            });
+            row.col(|ui| {
+                ui.label("Write");
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("{:.2} MB/s", write_throughput));
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(ref s) = write_stats {
+                        ui.label(format!("{:.2}", s.min));
+                    } else {
+                        ui.label("-");
+                    }
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(ref s) = write_stats {
+                        ui.label(format!("{:.2}", s.max));
+                    } else {
+                        ui.label("-");
+                    }
+                });
+            });
+            row.col(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(ref s) = write_stats {
+                        ui.label(format!("{:.2}", s.avg));
+                    } else {
+                        ui.label("-");
+                    }
                 });
             });
         });

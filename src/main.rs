@@ -11,7 +11,7 @@ use audio::AudioTesting;
 use clap::Parser;
 use config::{apply_full_theme, load_config, Config};
 use eframe::egui;
-use monitor::{CpuMonitor, CpuStats, FanMonitor, GpuMonitor, HardwareError, JournalMonitor, MonitorState, PcieMonitor, TemperatureMonitor};
+use monitor::{CpuMonitor, CpuStats, DiskMonitor, DiskStats, FanMonitor, GpuMonitor, HardwareError, JournalMonitor, MonitorState, PcieMonitor, TemperatureMonitor};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -79,6 +79,7 @@ impl TricorderApp {
             let mut fan_monitor = FanMonitor::new(Arc::new(Mutex::new(Vec::new())));
             let gpu_monitor = GpuMonitor::new(Arc::new(Mutex::new(Vec::new())));
             let mut cpu_monitor = CpuMonitor::new(Arc::new(Mutex::new(CpuStats::default())));
+            let mut disk_monitor = DiskMonitor::new(Arc::new(Mutex::new(Vec::<DiskStats>::new())));
             let pcie_monitor = PcieMonitor::new();
 
             // Create shared error log for journal monitor
@@ -90,6 +91,7 @@ impl TricorderApp {
                 fan_monitor.update();
                 gpu_monitor.update();
                 cpu_monitor.update();
+                disk_monitor.update();
                 journal_monitor.update();
 
                 // Get the current polling rate before updating state
@@ -100,6 +102,7 @@ impl TricorderApp {
                     state.fans = fan_monitor.get_readings();
                     state.gpus = gpu_monitor.gpus.lock().unwrap().clone();
                     state.cpu = cpu_monitor.get_stats();
+                    state.disks = disk_monitor.get_stats();
                     state.pcie_devices = pcie_monitor.get_devices();
                     state.update_historical_data();
                     sleep_duration = state.polling_rate.as_duration();
