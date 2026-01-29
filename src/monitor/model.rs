@@ -1,6 +1,6 @@
 //! Data models for the monitoring tab.
 
-use crate::monitor::{Fan, GpuInfo, CpuStats, PcieDeviceInfo};
+use crate::monitor::{Fan, GpuInfo, CpuStats, DiskStats, PcieDeviceInfo};
 use crate::system_info::TemperatureReading;
 use chrono::{DateTime, Local};
 use std::collections::{BTreeMap, HashSet};
@@ -97,6 +97,7 @@ pub struct MonitorState {
     pub fans: Vec<Fan>,
     pub temperatures: Vec<TemperatureReading>,
     pub cpu: CpuStats,
+    pub disks: Vec<DiskStats>,
     pub pcie_devices: Vec<PcieDeviceInfo>,
     #[allow(dead_code)]
     pub historical_gpu_util: BTreeMap<String, MinMaxAvg>,
@@ -117,6 +118,10 @@ pub struct MonitorState {
     #[allow(dead_code)]
     pub last_energy_update: Option<Instant>,
     pub historical_cpu_clock: BTreeMap<String, MinMaxAvg>,
+    /// Historical disk read throughput (per device)
+    pub historical_disk_read: BTreeMap<String, MinMaxAvg>,
+    /// Historical disk write throughput (per device)
+    pub historical_disk_write: BTreeMap<String, MinMaxAvg>,
     #[allow(dead_code)]
     pub update_interval: Duration,
 
@@ -215,6 +220,19 @@ impl MonitorState {
                 .or_insert(MinMaxAvg::new(temp.temperature));
         }
 
+        // Disks
+        for disk in &self.disks {
+            let name = disk.name.clone();
+            self.historical_disk_read
+                .entry(name.clone())
+                .and_modify(|e| e.update(disk.read_throughput_mb_s))
+                .or_insert(MinMaxAvg::new(disk.read_throughput_mb_s));
+            self.historical_disk_write
+                .entry(name)
+                .and_modify(|e| e.update(disk.write_throughput_mb_s))
+                .or_insert(MinMaxAvg::new(disk.write_throughput_mb_s));
+        }
+
         // If logging is active, record a log entry
         if self.logging_active && !self.logged_rows.is_empty() {
             self.record_log_entry();
@@ -280,6 +298,19 @@ impl MonitorState {
                 if let Some(rpm) = fan.rpm {
                     entry.values.insert(key, rpm as f32);
                 }
+            }
+        }
+
+        // Disk I/O throughput
+        for disk in &self.disks {
+            let read_key = format!("{}|Read", disk.name);
+            if self.logged_rows.contains(&read_key) {
+                entry.values.insert(read_key, disk.read_throughput_mb_s);
+            }
+
+            let write_key = format!("{}|Write", disk.name);
+            if self.logged_rows.contains(&write_key) {
+                entry.values.insert(write_key, disk.write_throughput_mb_s);
             }
         }
 
@@ -383,6 +414,12 @@ impl MonitorState {
             keys.push(format!("{}|Energy", gpu.name));
         }
 
+        // Disk I/O
+        for disk in &self.disks {
+            keys.push(format!("{}|Read", disk.name));
+            keys.push(format!("{}|Write", disk.name));
+        }
+
         // Fan RPM
         for (i, _fan) in self.fans.iter().enumerate() {
             keys.push(format!("Fan {:02}|RPM", i + 1));
@@ -447,6 +484,8 @@ impl MonitorState {
         self.cpu_energy_kwh = 0.0;
         self.last_energy_update = None;
         self.historical_cpu_clock.clear();
+        self.historical_disk_read.clear();
+        self.historical_disk_write.clear();
     }
 }
 

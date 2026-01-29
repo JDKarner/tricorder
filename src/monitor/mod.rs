@@ -4,6 +4,7 @@
 //! including temperature sensors and hardware error logging from journalctl.
 
 pub mod cpu;
+pub mod disk;
 pub mod error;
 pub mod gpu;
 pub mod iofan;
@@ -13,6 +14,7 @@ pub mod pcie;
 pub mod temperature;
 
 pub use cpu::{CpuMonitor, CpuStats};
+pub use disk::{DiskMonitor, DiskStats};
 pub use error::{ErrorPriority, HardwareError};
 pub use gpu::{GpuInfo, GpuMonitor};
 pub use iofan::Fan;
